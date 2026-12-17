@@ -10,44 +10,46 @@ const COLORS = {
   pink: "#efa4a5",
 };
 
-const ETF_PAGE_IDS = new Set(["csi300", "csi500", "a500", "sse50"]);
+const ETF_PAGE_IDS = new Set(["csi500", "a500", "sse50"]);
+const MIRROR_SECTIONS = {
+  csi300: "sec-csi300",
+  dividend: "sec-dividend",
+  margin: "sec-margin",
+  coal: "sec-coal",
+  alumina: "sec-alu",
+  aluminumInventory: "sec-inv",
+  copperPrice: "sec-cu",
+  copperInventory: "sec-cuinv",
+  lithium: "sec-li",
+  lithiumWarrant: "sec-liw",
+  goldReserve: "sec-gold",
+  scfi: "sec-scfi",
+  hydropower: "sec-cyp",
+  threeGorges: "sec-tg",
+};
+const MIRROR_IDS = new Set(Object.keys(MIRROR_SECTIONS));
 const MENU = [
-  {
-    group: "年华数据",
-    items: [{ id: "threeGorges", label: "年华数据仪表盘", color: "#cf2d1c" }],
-  },
   {
     group: "指数 ETF",
     items: [
-      { id: "csi300", label: "沪深300 ETF", color: COLORS.red },
-      { id: "csi500", label: "中证500 ETF", color: COLORS.blue },
-      { id: "a500", label: "中证A500", color: "#4f9ecf" },
-      { id: "sse50", label: "上证50", color: "#2aa3a3" },
+      { id: "csi300", label: "沪深300 ETF", color: "#cf2d1c" },
+      { id: "dividend", label: "红利 ETF", color: "#a53327" },
+      { id: "margin", label: "融资融券", color: "#3c94c8" },
     ],
-  },
-  {
-    group: "融资融券",
-    items: [{ id: "margin", label: "融资融券", color: "#3c94c8" }],
   },
   {
     group: "大宗商品",
     items: [
-      { id: "coal", label: "煤炭价格", color: "#99a2b2" },
-      { id: "alumina", label: "电解铝·氧化铝", color: "#df8d22" },
+      { id: "coal", label: "煤炭价格", color: "#8f98a8" },
+      { id: "alumina", label: "电解铝 · 氧化铝", color: "#df7b2d" },
       { id: "aluminumInventory", label: "铝锭库存", color: "#cf7920" },
-      { id: "copperPrice", label: "电解铜价格", color: "#c26028" },
+      { id: "copperPrice", label: "电解铜价格", color: "#d8a028" },
       { id: "copperInventory", label: "电解铜库存", color: "#b66331" },
-      { id: "lithiumSpot", label: "碳酸锂现货", color: "#27ac78" },
-      { id: "lithiumWarrant", label: "碳酸锂仓单", color: "#209c6c" },
+      { id: "lithium", label: "碳酸锂 现货 · 仓单", color: "#27ac78" },
       { id: "goldReserve", label: "黄金储备", color: "#e1ac24" },
-    ],
-  },
-  {
-    group: "航运与水电",
-    items: [
       { id: "scfi", label: "集运运价 SCFI", color: "#27a9b8" },
       { id: "hydropower", label: "长电来水发电", color: "#258ec1" },
-      { id: "threeGorgesSource", label: "三峡水库水位", color: "#1ba184" },
+      { id: "threeGorges", label: "三峡水库水位", color: "#1ba184", section: "sec-tg" },
     ],
   },
 ];
@@ -119,10 +121,12 @@ function setUpdateStatus(message, stateName = "") {
 function renderMenu() {
   const fragment = document.createDocumentFragment();
   MENU.forEach((group) => {
-    const title = document.createElement("div");
-    title.className = "menu-group-title";
-    title.textContent = group.group;
-    fragment.appendChild(title);
+    const title = document.createElement("button");
+    title.type = "button";
+    title.className = "menu-group-title menu-group-toggle";
+    title.innerHTML = `<span>${group.group}</span><i class="menu-caret" aria-hidden="true">▾</i>`;
+    const list = document.createElement("div");
+    list.className = "menu-group-items";
     group.items.forEach((item) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -131,9 +135,15 @@ function renderMenu() {
       button.style.setProperty("--dot", item.color);
       button.innerHTML = `<span class="menu-dot" aria-hidden="true"></span><span>${item.label}</span>`;
       if (item.id === state.activePage) button.classList.add("active");
-      button.addEventListener("click", () => selectPage(item.id));
-      fragment.appendChild(button);
+      button.addEventListener("click", () => selectPage(item.id, true, item.section));
+      list.appendChild(button);
     });
+    title.addEventListener("click", () => {
+      const collapsed = list.classList.toggle("collapsed");
+      title.querySelector(".menu-caret").textContent = collapsed ? "▸" : "▾";
+    });
+    fragment.appendChild(title);
+    fragment.appendChild(list);
   });
   els.menu.replaceChildren(fragment);
 }
@@ -1038,15 +1048,14 @@ function renderCatalog(pageId) {
   });
 }
 
-function selectPage(pageId, updateUrl = true) {
+function selectPage(pageId, updateUrl = true, sectionId = null) {
   state.activePage = pageId;
   document.querySelectorAll(".menu-item").forEach((button) => {
     button.classList.toggle("active", button.dataset.page === pageId);
   });
   if (updateUrl) {
     const url = new URL(window.location.href);
-    if (pageId === "csi300") url.searchParams.delete("page");
-    else url.searchParams.set("page", pageId);
+    url.searchParams.set("page", pageId);
     history.replaceState({}, "", url);
   }
 
@@ -1059,7 +1068,22 @@ function selectPage(pageId, updateUrl = true) {
   els.stockeasyPage.classList.remove("active");
   els.sourcePage.classList.remove("active");
 
-  if (ETF_PAGE_IDS.has(pageId)) {
+  if (MIRROR_IDS.has(pageId)) {
+    els.stockeasyPage.hidden = false;
+    els.stockeasyPage.classList.add("active");
+    setHeader("年华数据仪表盘", "stockeasy.top/dash 镜像 · 全部板块", "快照自动刷新");
+    const renderPromise = window.renderStockeasyMirror
+      ? window.renderStockeasyMirror(els.stockeasyPage)
+      : Promise.resolve();
+    renderPromise
+      .then(() => {
+        const target = sectionId || MIRROR_SECTIONS[pageId];
+        if (pageId === "threeGorges" && !sectionId) return;
+        const node = target ? document.getElementById(target) : null;
+        if (node) node.scrollIntoView({ behavior: "smooth", block: "start" });
+      })
+      .catch(() => {});
+  } else if (ETF_PAGE_IDS.has(pageId)) {
     els.dashboardPage.hidden = false;
     els.dashboardPage.classList.add("active");
     renderEtfBoard(pageId);
@@ -1067,13 +1091,6 @@ function selectPage(pageId, updateUrl = true) {
     els.commodityPage.hidden = false;
     els.commodityPage.classList.add("active");
     renderCommodityPage(pageId);
-  } else if (pageId === "threeGorges") {
-    els.stockeasyPage.hidden = false;
-    els.stockeasyPage.classList.add("active");
-    setHeader("年华数据仪表盘", "stockeasy.top/dash 镜像 · 全部板块", "快照自动刷新");
-    if (window.renderStockeasyMirror) {
-      window.renderStockeasyMirror(els.stockeasyPage);
-    }
   } else {
     els.sourcePage.hidden = false;
     els.sourcePage.classList.add("active");
@@ -1082,7 +1099,7 @@ function selectPage(pageId, updateUrl = true) {
     els.sourceSummary.replaceChildren();
     renderCatalog(pageId);
   }
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (!sectionId) window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 async function loadData({ preservePage = false } = {}) {
@@ -1102,14 +1119,13 @@ async function loadData({ preservePage = false } = {}) {
     selectPage(state.activePage, false);
     return;
   }
-  renderEtfBoard("csi300");
   const requested = new URLSearchParams(window.location.search).get("page");
-  if (requested) {
-    if (ETF_PAGE_IDS.has(requested) || requested === "coal" || requested === "alumina" || requested === "threeGorges") {
-      selectPage(requested, false);
-    } else if (state.catalog[requested]) {
-      selectPage(requested, false);
-    }
+  if (requested && MIRROR_IDS.has(requested)) {
+    selectPage(requested, false, requested === "threeGorges" ? null : MIRROR_SECTIONS[requested]);
+  } else if (requested && (ETF_PAGE_IDS.has(requested) || state.catalog[requested])) {
+    selectPage(requested, false);
+  } else {
+    selectPage("csi300", false);
   }
 }
 

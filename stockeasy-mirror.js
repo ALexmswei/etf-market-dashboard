@@ -89,8 +89,9 @@
       </article>`;
   }
 
-  function block(root, title, meta) {
+  function block(root, title, meta, blockId) {
     const section = el("section", "chart-card se-block");
+    if (blockId) section.id = blockId;
     section.appendChild(
       el(
         "div",
@@ -184,14 +185,14 @@
     });
     return byCode;
   }
-  function renderEtfSection(root, title, sharesRows, flowRows, sourceNote, category) {
+  function renderEtfSection(root, title, sharesRows, flowRows, sourceNote, category, blockId) {
     if (category) {
       sharesRows = sharesRows.filter((r) => r["类别"] === category);
       flowRows = flowRows.filter((r) => r["类别"] === category);
     }
     const { dates, funds } = pivotShares(sharesRows);
     const flows = latestFlow(flowRows);
-    const section = block(root, title, `${funds.length} 只 · ${dates.length} 个交易日 · ${dates[0]} ~ ${dates[dates.length - 1]}`);
+    const section = block(root, title, `${funds.length} 只 · ${dates.length} 个交易日 · ${dates[0]} ~ ${dates[dates.length - 1]}`, blockId);
 
     const cards = funds.map((fund) => {
       const n = fund.values.length;
@@ -235,12 +236,12 @@
   }
 
   /* ---------- 融资融券 ---------- */
-  function renderMarginSection(root, rows) {
+  function renderMarginSection(root, rows, blockId) {
     const rows2 = rows.map((r) => Object.assign({}, r, { 日期: cnDate(r["日期"]) }));
     const dates = rows2.map((r) => r.日期);
     const latest = rows2[rows2.length - 1];
     const prev = rows2[rows2.length - 2];
-    const section = block(root, "融资融券 · 市场情绪", `沪深合计 · ${rows2.length} 个交易日 · ${dates[0]} ~ ${dates[dates.length - 1]}`);
+    const section = block(root, "融资融券 · 市场情绪", `沪深合计 · ${rows2.length} 个交易日 · ${dates[0]} ~ ${dates[dates.length - 1]}`, blockId);
     const defs = [
       ["融资余额", "融资余额(亿)", "亿"],
       ["融资买入额", "融资买入额(亿)", "亿"],
@@ -275,8 +276,8 @@
   }
 
   /* ---------- 通用单序列板块 ---------- */
-  function simpleSection(root, title, meta, cards, chartDefs) {
-    const section = block(root, title, meta);
+  function simpleSection(root, title, meta, cards, chartDefs, blockId) {
+    const section = block(root, title, meta, blockId);
     cardsRow(section, cards);
     chartDefs.forEach((def) => {
       if (def.kind === "bar") barChart(chartBox(section, def.heading, def.note), def.dates, def.series, def.options);
@@ -304,23 +305,41 @@
     root.replaceChildren();
     const s = data.series;
 
-    renderEtfSection(root, "沪深300 ETF", s.hs300_etf_shares, s.etf_flow, "", "沪深300");
-    renderEtfSection(root, "红利 ETF", s.dividend_etf_shares, s.etf_flow, "", "红利");
-    renderMarginSection(root, s.margin_data);
+    renderEtfSection(root, "沪深300 ETF", s.hs300_etf_shares, s.etf_flow, "", "沪深300", "sec-csi300");
+    renderEtfSection(root, "红利 ETF", s.dividend_etf_shares, s.etf_flow, "", "红利", "sec-dividend");
+    renderMarginSection(root, s.margin_data, "sec-margin");
 
     // 煤炭价格
     const coal = s.coal_data;
     const coalDates = coal.map((r) => r["日期"]);
-    const coalStats = windowStats(coal.map((r) => r["Q5500K(元/吨)"]));
-    simpleSection(root, "CCTD 环渤海动力煤现货参考价", `${coal.length} 个交易日 · ${coalDates[0]} ~ ${coalDates[coalDates.length - 1]} · CCTD中国煤炭市场网`, [
-      { label: "Q5500K 动力煤", value: fmt(coalStats.latest, 0), unit: "元/吨", change: `${fmtSigned(coalStats.delta, 0)} (${fmtSigned((coalStats.delta / (coalStats.latest - coalStats.delta)) * 100, 2)}%)`, dir: dirOf(coalStats.delta || 0) },
-    ], [
+    const coalGrades = ["Q5500K(元/吨)", "Q5000K(元/吨)", "Q4500K(元/吨)"];
+    const coalCards = coalGrades.map((key, gi) => {
+      const st = windowStats(coal.map((r) => r[key]));
+      const prev = st.latest - st.delta;
+      return {
+        label: key.slice(0, 6) + " 动力煤",
+        value: fmt(st.latest, 0),
+        unit: "元/吨",
+        change: `${fmtSigned(st.delta, 0)} (${fmtSigned(prev ? (st.delta / prev) * 100 : null, 2)}%)`,
+        dir: dirOf(st.delta || 0),
+      };
+    });
+    const coal20 = coal.slice(-20);
+    simpleSection(root, "CCTD 环渤海动力煤现货参考价", `${coal.length} 个交易日 · ${coalDates[0]} ~ ${coalDates[coalDates.length - 1]} · CCTD中国煤炭市场网`, coalCards, [
       { kind: "line", heading: "动力煤现货参考价走势（元/吨）", dates: coalDates, series: [
         { name: "Q5500K", data: coal.map((r) => r["Q5500K(元/吨)"]), color: UP },
         { name: "Q5000K", data: coal.map((r) => r["Q5000K(元/吨)"]), color: "#2f80c7" },
         { name: "Q4500K", data: coal.map((r) => r["Q4500K(元/吨)"]), color: "#d89024" },
       ] },
-    ]);
+      { kind: "bar", heading: "Q5500K 每日价格变化（元/吨）", dates: coalDates.slice(1), series: [
+        { name: "每日变化", upDown: true, data: coal.map((r) => r["Q5500K(元/吨)"]).map((v, i, a) => (i && v != null && a[i - 1] != null ? v - a[i - 1] : null)).slice(1) },
+      ] },
+      { kind: "bar", heading: "近20日价格对比（元/吨）", dates: coal20.map((r) => r["日期"]), series: coalGrades.map((key, gi) => ({
+        name: key.slice(0, 6),
+        data: coal20.map((r) => r[key]),
+        color: PALETTE[gi % PALETTE.length],
+      })) },
+    ], "sec-coal");
 
     // 电解铝 & 氧化铝
     const alu = s.aluminum;
@@ -336,7 +355,11 @@
       { kind: "line", heading: "A00铝 价格走势（元/吨）", dates: aluDates, series: [{ name: "A00铝均价", data: alu.map((r) => r.al_avg), color: UP }] },
       { kind: "line", heading: "氧化铝(山西) 价格走势（元/吨）", dates: aluDates, series: [{ name: "氧化铝均价", data: alu.map((r) => r.ao_avg), color: "#df7b2d" }] },
       { kind: "line", heading: "电解铝 vs 氧化铝 价差", dates: aluDates, series: [{ name: "价差", data: spread, color: "#2f80c7" }] },
-    ]);
+      { kind: "bar", heading: "价格对比（近20日，元/吨）", dates: aluDates.slice(-20), series: [
+        { name: "A00铝", data: alu.slice(-20).map((r) => r.al_avg), color: UP },
+        { name: "氧化铝", data: alu.slice(-20).map((r) => r.ao_avg), color: "#df7b2d" },
+      ] },
+    ], "sec-alu");
 
     // 铝锭库存
     const inv = s.inventory;
@@ -353,7 +376,10 @@
     ], [
       { kind: "line", heading: "国内电解铝库存（万吨）", dates: invDates, series: [{ name: "社会库存", data: inv.map((r) => r.inventory), color: "#2f80c7" }] },
       { kind: "line", heading: "沪铝期货仓单（万吨）", dates: s.aluminum_warrants.map((r) => r.date), series: [{ name: "仓单", data: s.aluminum_warrants.map((r) => (r.warrants == null ? null : r.warrants / 10000)), color: "#d89024" }] },
-    ]);
+      { kind: "bar", heading: "库存变化对比（近 20 期，万吨）", dates: invDates.slice(-20), series: [
+        { name: "较上期变化", upDown: true, data: inv.map((r) => r.inventory).map((v, i, a) => (i && v != null && a[i - 1] != null ? v - a[i - 1] : null)).slice(-20) },
+      ] },
+    ], "sec-inv");
 
     // 电解铜价格
     const cu = s.copper;
@@ -368,7 +394,7 @@
       { label: "区间均价", value: fmt(cuStats.avg, 0), unit: "元/吨" },
     ], [
       { kind: "line", heading: "电解铜价格走势（元/吨）", dates: cuDates, series: [{ name: "1#电解铜均价", data: cu.map((r) => r.cu_avg), color: UP }] },
-    ]);
+    ], "sec-cu");
 
     // 电解铜库存
     const cuinv = s.copper_inventory;
@@ -382,7 +408,7 @@
       { label: "区间均值", value: fmtInt(cuinvStats.avg), unit: "吨" },
     ], [
       { kind: "line", heading: "电解铜库存走势（吨）", dates: cuinvDates, series: [{ name: "库存", data: cuinv.map((r) => r.inventory), color: "#b66331" }] },
-    ]);
+    ], "sec-cuinv");
 
     // 碳酸锂现货
     const li = s.lithium;
@@ -396,7 +422,7 @@
       { label: "区间均值", value: fmtInt(liStats.avg), unit: "元/吨" },
     ], [
       { kind: "line", heading: "电池级碳酸锂价格走势（元/吨）", dates: liDates, series: [{ name: "电池级碳酸锂", data: li.map((r) => r.li_price), color: "#27ac78" }] },
-    ]);
+    ], "sec-li");
 
     // 碳酸锂仓单
     const liw = s.lithium_warrants;
@@ -410,7 +436,7 @@
       { label: "平均仓单", value: fmtInt(liwStats.avg), unit: "手" },
     ], [
       { kind: "line", heading: "碳酸锂期货仓单走势（手）", dates: liwDates, series: [{ name: "仓单", data: liw.map((r) => r.li_warrants), color: "#209c6c" }] },
-    ]);
+    ], "sec-liw");
 
     // 黄金储备
     const gold = s.gold_reserve;
@@ -426,7 +452,7 @@
         { name: "万盎司", data: gold.map((r) => r.gold_oz_wan), color: "#e1ac24" },
         { name: "吨", data: gold.map((r) => r.gold_tons), color: "#8b6fc7", connectNulls: true },
       ], options: { yAxis: [{ type: "value", scale: true }, { type: "value", scale: true }] } },
-    ]);
+    ], "sec-gold");
 
     // SCFI
     const scfi = s.scfi;
@@ -444,7 +470,7 @@
         { name: "SCFI", data: scfi.map((r) => r.scfi), color: "#27a9b8" },
         { name: "CCFI", data: scfi.map((r) => r.ccfi), color: "#d89024" },
       ] },
-    ]);
+    ], "sec-scfi");
 
     // 长江电力
     const cyp = s.yangtze_power;
@@ -463,7 +489,7 @@
         { name: "梯级总发电量", data: cyp.map((r) => r.total_gen_q), color: "#258ec1" },
         { name: "三峡电站", data: cyp.map((r) => r.sanxia_q), color: "#d89024" },
       ] },
-    ]);
+    ], "sec-cyp");
 
     // 三峡水位
     const tg = s.three_gorges_level;
@@ -474,7 +500,7 @@
       { label: "数据点数", value: fmtInt(tg.length), unit: "条", sub: `自 ${tg[0].datetime}` },
     ], [
       { kind: "line", heading: "三峡水库坝前水位（米）", dates: tg.map((r) => r.datetime), series: [{ name: "坝前水位", data: tg.map((r) => r.level), color: "#1ba184" }] },
-    ]);
+    ], "sec-tg");
 
     root.appendChild(el("div", "chart-foot se-mirror-foot",
       `<p>本页为 <a href="https://stockeasy.top/dash#sec-hs300" target="_blank" rel="noreferrer">年华数据仪表盘（stockeasy.top，需登录）</a> 的完整镜像快照，格式与板块与原站一致；快照由计划任务自动刷新。</p>`));
