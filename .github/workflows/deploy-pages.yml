@@ -39,12 +39,13 @@ jobs:
         run: |
           python scripts/fetch_etf_data.py
           python scripts/fetch_commodity_data.py
+          python scripts/fetch_stockeasy_dash.py
 
       - name: Commit refreshed data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/etf-boards.json data/commodity-data.json
+          git add data/etf-boards.json data/commodity-data.json data/stockeasy-dash.json
           if ! git diff --cached --quiet; then
             git commit -m "chore: refresh market data [skip ci]"
             git push
@@ -53,8 +54,10 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir _site
-          cp index.html app.js styles.css _site/
+          cp index.html app.js styles.css stockeasy-mirror.js _site/
           cp -r data _site/data
+          mkdir -p _site/vendor
+          cp vendor/echarts.min.js _site/vendor/
 
       - uses: actions/configure-pages@v5
 

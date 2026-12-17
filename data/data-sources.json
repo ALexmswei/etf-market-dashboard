@@ -335,7 +335,7 @@
       "来水同比按公告口径展示，发电量按亿千瓦时统一单位。"
     ]
   },
-  "threeGorges": {
+  "threeGorgesSource": {
     "title": "三峡水库水位",
     "subtitle": "实时水位与出入库流量",
     "metric": "坝前水位、入库流量、出库流量",

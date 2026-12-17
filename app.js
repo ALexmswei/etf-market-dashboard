@@ -13,6 +13,10 @@ const COLORS = {
 const ETF_PAGE_IDS = new Set(["csi300", "csi500", "a500", "sse50"]);
 const MENU = [
   {
+    group: "年华数据",
+    items: [{ id: "threeGorges", label: "年华数据仪表盘", color: "#cf2d1c" }],
+  },
+  {
     group: "指数 ETF",
     items: [
       { id: "csi300", label: "沪深300 ETF", color: COLORS.red },
@@ -43,7 +47,7 @@ const MENU = [
     items: [
       { id: "scfi", label: "集运运价 SCFI", color: "#27a9b8" },
       { id: "hydropower", label: "长电来水发电", color: "#258ec1" },
-      { id: "threeGorges", label: "三峡水库水位", color: "#1ba184" },
+      { id: "threeGorgesSource", label: "三峡水库水位", color: "#1ba184" },
     ],
   },
 ];
@@ -68,6 +72,7 @@ const els = {
   updateStatus: document.querySelector("#updateStatus"),
   dashboardPage: document.querySelector("#dashboardPage"),
   commodityPage: document.querySelector("#commodityPage"),
+  stockeasyPage: document.querySelector("#stockeasyPage"),
   sourcePage: document.querySelector("#sourcePage"),
   summaryCards: document.querySelector("#summaryCards"),
   chartHeading: document.querySelector("#chartHeading"),
@@ -1047,9 +1052,11 @@ function selectPage(pageId, updateUrl = true) {
 
   els.dashboardPage.hidden = true;
   els.commodityPage.hidden = true;
+  els.stockeasyPage.hidden = true;
   els.sourcePage.hidden = true;
   els.dashboardPage.classList.remove("active");
   els.commodityPage.classList.remove("active");
+  els.stockeasyPage.classList.remove("active");
   els.sourcePage.classList.remove("active");
 
   if (ETF_PAGE_IDS.has(pageId)) {
@@ -1060,6 +1067,13 @@ function selectPage(pageId, updateUrl = true) {
     els.commodityPage.hidden = false;
     els.commodityPage.classList.add("active");
     renderCommodityPage(pageId);
+  } else if (pageId === "threeGorges") {
+    els.stockeasyPage.hidden = false;
+    els.stockeasyPage.classList.add("active");
+    setHeader("年华数据仪表盘", "stockeasy.top/dash 镜像 · 全部板块", "快照自动刷新");
+    if (window.renderStockeasyMirror) {
+      window.renderStockeasyMirror(els.stockeasyPage);
+    }
   } else {
     els.sourcePage.hidden = false;
     els.sourcePage.classList.add("active");
@@ -1091,7 +1105,7 @@ async function loadData({ preservePage = false } = {}) {
   renderEtfBoard("csi300");
   const requested = new URLSearchParams(window.location.search).get("page");
   if (requested) {
-    if (ETF_PAGE_IDS.has(requested) || requested === "coal" || requested === "alumina") {
+    if (ETF_PAGE_IDS.has(requested) || requested === "coal" || requested === "alumina" || requested === "threeGorges") {
       selectPage(requested, false);
     } else if (state.catalog[requested]) {
       selectPage(requested, false);

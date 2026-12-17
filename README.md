@@ -63,3 +63,19 @@ python .\scripts\publish_github.py
 
 仓库内的 GitHub Actions 会在每个工作日 21:35（北京时间）更新数据并重新部署；
 如果交易所数据发布较晚，还会在次日 08:10 再补跑一次。
+
+## 年华数据镜像页
+
+访问 `?page=threeGorges`（菜单「年华数据 → 年华数据仪表盘」）可查看
+`stockeasy.top/dash` 的完整镜像快照，包含沪深300 / 红利 ETF 份额、融资融券、
+动力煤、电解铝与氧化铝、铝锭库存、电解铜价格与库存、碳酸锂现货与仓单、
+黄金储备、SCFI、长江电力、三峡水位等全部板块，格式与原站一致。
+
+快照数据存放在 `data/stockeasy-dash.json`，由
+`scripts/fetch_stockeasy_dash.py` 抓取。GitHub Actions 会在每个交易日自动
+刷新；如需自动更新，请在仓库 Settings → Secrets → Actions 中配置：
+
+- `STOCKEASY_EMAIL`：stockeasy.top 登录邮箱
+- `STOCKEASY_PASSWORD`：stockeasy.top 登录密码
+
+未配置时页面仍可用，仅显示仓库中已提交的快照。
