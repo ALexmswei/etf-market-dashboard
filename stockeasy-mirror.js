@@ -483,8 +483,20 @@
     setTimeout(() => STATE.charts.forEach((c) => c.resize()), 60);
   }
 
+  function ensureEcharts() {
+    if (window.echarts) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "./vendor/echarts.min.js";
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error("echarts 加载失败（CDN 与本地均不可用）"));
+      document.head.appendChild(script);
+    });
+  }
+
   window.renderStockeasyMirror = function (root) {
-    return ensureData()
+    return ensureEcharts()
+      .then(ensureData)
       .then((data) => {
         if (!window.echarts) throw new Error("echarts 未加载");
         render(root, data);
