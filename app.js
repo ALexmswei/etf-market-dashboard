@@ -13,19 +13,13 @@ const COLORS = {
 const ETF_PAGE_IDS = new Set(["csi500", "a500", "sse50"]);
 const MIRROR_SECTIONS = {
   csi300: "sec-csi300",
+  csi500: "sec-csi500",
   dividend: "sec-dividend",
   margin: "sec-margin",
   coal: "sec-coal",
   alumina: "sec-alu",
-  aluminumInventory: "sec-inv",
   copperPrice: "sec-cu",
-  copperInventory: "sec-cuinv",
   lithium: "sec-li",
-  lithiumWarrant: "sec-liw",
-  goldReserve: "sec-gold",
-  scfi: "sec-scfi",
-  hydropower: "sec-cyp",
-  threeGorges: "sec-tg",
 };
 const MIRROR_IDS = new Set(Object.keys(MIRROR_SECTIONS));
 const MENU = [
@@ -33,6 +27,7 @@ const MENU = [
     group: "指数 ETF",
     items: [
       { id: "csi300", label: "沪深300 ETF", color: "#cf2d1c" },
+      { id: "csi500", label: "中证500 ETF", color: "#2f80c7" },
       { id: "dividend", label: "红利 ETF", color: "#a53327" },
       { id: "margin", label: "融资融券", color: "#3c94c8" },
     ],
@@ -42,14 +37,8 @@ const MENU = [
     items: [
       { id: "coal", label: "煤炭价格", color: "#8f98a8" },
       { id: "alumina", label: "电解铝 · 氧化铝", color: "#df7b2d" },
-      { id: "aluminumInventory", label: "铝锭库存", color: "#cf7920" },
       { id: "copperPrice", label: "电解铜价格", color: "#d8a028" },
-      { id: "copperInventory", label: "电解铜库存", color: "#b66331" },
-      { id: "lithium", label: "碳酸锂 现货 · 仓单", color: "#27ac78" },
-      { id: "goldReserve", label: "黄金储备", color: "#e1ac24" },
-      { id: "scfi", label: "集运运价 SCFI", color: "#27a9b8" },
-      { id: "hydropower", label: "长电来水发电", color: "#258ec1" },
-      { id: "threeGorges", label: "三峡水库水位", color: "#1ba184", section: "sec-tg" },
+      { id: "lithium", label: "碳酸锂 期货", color: "#27ac78" },
     ],
   },
 ];
@@ -1071,14 +1060,13 @@ function selectPage(pageId, updateUrl = true, sectionId = null) {
   if (MIRROR_IDS.has(pageId)) {
     els.stockeasyPage.hidden = false;
     els.stockeasyPage.classList.add("active");
-    setHeader("年华数据仪表盘", "stockeasy.top/dash 镜像 · 全部板块", "快照自动刷新");
+    setHeader("市场数据看板", "公开数据 · 每个交易日自动抓取", "自动更新");
     const renderPromise = window.renderStockeasyMirror
       ? window.renderStockeasyMirror(els.stockeasyPage)
       : Promise.resolve();
     renderPromise
       .then(() => {
         const target = sectionId || MIRROR_SECTIONS[pageId];
-        if (pageId === "threeGorges" && !sectionId) return;
         const node = target ? document.getElementById(target) : null;
         if (node) node.scrollIntoView({ behavior: "smooth", block: "start" });
       })
@@ -1120,8 +1108,10 @@ async function loadData({ preservePage = false } = {}) {
     return;
   }
   const requested = new URLSearchParams(window.location.search).get("page");
-  if (requested && MIRROR_IDS.has(requested)) {
-    selectPage(requested, false, requested === "threeGorges" ? null : MIRROR_SECTIONS[requested]);
+  if (requested === "threeGorges") {
+    selectPage("csi300", false);
+  } else if (requested && MIRROR_IDS.has(requested)) {
+    selectPage(requested, false, MIRROR_SECTIONS[requested]);
   } else if (requested && (ETF_PAGE_IDS.has(requested) || state.catalog[requested])) {
     selectPage(requested, false);
   } else {

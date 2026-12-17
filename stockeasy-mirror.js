@@ -37,7 +37,7 @@
   function ensureData() {
     if (STATE.data) return Promise.resolve(STATE.data);
     if (!STATE.loading) {
-      STATE.loading = fetch("./data/stockeasy-dash.json")
+      STATE.loading = fetch("./data/market-data.json")
         .then((r) => {
           if (!r.ok) throw new Error("HTTP " + r.status);
           return r.json();
@@ -300,16 +300,24 @@
   }
 
   /* ---------- 主入口 ---------- */
+  function finish(root, s) {
+    root.appendChild(el("div", "chart-foot se-mirror-foot",
+      `<p>数据全部来自公开来源：上海证券交易所（ETF 规模）、东方财富数据中心（融资融券汇总）、CCTD 中国煤炭市场网（动力煤）、SMM 上海有色网（铝 · 氧化铝）、上期所 / 广期所（铜 · 碳酸锂主力合约，新浪财经行情）。由 GitHub Actions 每个交易日自动抓取更新。</p>`));
+  }
   function render(root, data) {
     disposeCharts();
     root.replaceChildren();
     const s = data.series;
 
-    renderEtfSection(root, "沪深300 ETF", s.hs300_etf_shares, s.etf_flow, "", "沪深300", "sec-csi300");
-    renderEtfSection(root, "红利 ETF", s.dividend_etf_shares, s.etf_flow, "", "红利", "sec-dividend");
-    renderMarginSection(root, s.margin_data, "sec-margin");
+    const has = (key) => Array.isArray(s[key]) && s[key].length > 0;
+    const noFlow = [];
+    if (has("hs300_etf_shares")) renderEtfSection(root, "沪深300 ETF", s.hs300_etf_shares, noFlow, "", "沪深300", "sec-csi300");
+    if (has("csi500_etf_shares")) renderEtfSection(root, "中证500 ETF", s.csi500_etf_shares, noFlow, "", "中证500", "sec-csi500");
+    if (has("dividend_etf_shares")) renderEtfSection(root, "红利 ETF", s.dividend_etf_shares, noFlow, "", "红利", "sec-dividend");
+    if (has("margin_data")) renderMarginSection(root, s.margin_data, "sec-margin");
 
     // 煤炭价格
+    if (!has("coal_data")) return finish(root, s);
     const coal = s.coal_data;
     const coalDates = coal.map((r) => r["日期"]);
     const coalGrades = ["Q5500K(元/吨)", "Q5000K(元/吨)", "Q4500K(元/吨)"];
@@ -342,6 +350,7 @@
     ], "sec-coal");
 
     // 电解铝 & 氧化铝
+    if (!has("aluminum")) return finish(root, s);
     const alu = s.aluminum;
     const aluDates = alu.map((r) => r.date);
     const aluLatest = alu[alu.length - 1];
@@ -361,149 +370,43 @@
       ] },
     ], "sec-alu");
 
-    // 铝锭库存
-    const inv = s.inventory;
-    const invDates = inv.map((r) => r.date);
-    const invStats = windowStats(inv.map((r) => r.inventory));
-    const maxIdx = inv.map((r) => r.inventory).reduce((best, v, i, arr) => (v != null && (arr[best] == null || v > arr[best]) ? i : best), 0);
-    const minIdx = inv.map((r) => r.inventory).reduce((best, v, i, arr) => (v != null && (arr[best] == null || v < arr[best]) ? i : best), 0);
-    simpleSection(root, "铝锭库存 · Mysteel 电解铝社会库存", `${inv.length} 个数据点 · ${invDates[0]} ~ ${invDates[invDates.length - 1]}`, [
-      { label: "最新库存", value: fmt(invStats.latest), unit: "万吨", sub: invDates[invDates.length - 1] },
-      { label: "较上期变化", value: fmtSigned(invStats.delta), unit: "万吨", change: fmtSigned((invStats.delta / (invStats.latest - invStats.delta)) * 100) + "%", dir: dirOf(invStats.delta || 0) },
-      { label: "区间最高", value: fmt(invStats.max), unit: "万吨", sub: invDates[maxIdx] },
-      { label: "区间最低", value: fmt(invStats.min), unit: "万吨", sub: invDates[minIdx] },
-      { label: "区间均值", value: fmt(invStats.avg), unit: "万吨", sub: `${invStats.count} 个数据点` },
-    ], [
-      { kind: "line", heading: "国内电解铝库存（万吨）", dates: invDates, series: [{ name: "社会库存", data: inv.map((r) => r.inventory), color: "#2f80c7" }] },
-      { kind: "line", heading: "沪铝期货仓单（万吨）", dates: s.aluminum_warrants.map((r) => r.date), series: [{ name: "仓单", data: s.aluminum_warrants.map((r) => (r.warrants == null ? null : r.warrants / 10000)), color: "#d89024" }] },
-      { kind: "bar", heading: "库存变化对比（近 20 期，万吨）", dates: invDates.slice(-20), series: [
-        { name: "较上期变化", upDown: true, data: inv.map((r) => r.inventory).map((v, i, a) => (i && v != null && a[i - 1] != null ? v - a[i - 1] : null)).slice(-20) },
-      ] },
-    ], "sec-inv");
+
 
     // 电解铜价格
+    if (!has("copper")) return finish(root, s);
     const cu = s.copper;
     const cuDates = cu.map((r) => r.date);
     const cuStats = windowStats(cu.map((r) => r.cu_avg));
     const cuLatest = cu[cu.length - 1];
-    simpleSection(root, "电解铜 · SMM 1#电解铜价格", `${cu.length} 个数据点 · ${cuDates[0]} ~ ${cuDates[cuDates.length - 1]}`, [
-      { label: "最新均价", value: fmt(cuStats.latest, 0), unit: "元/吨", sub: cuDates[cuDates.length - 1] },
+    simpleSection(root, "电解铜 · 上期所铜主力连续合约", `${cu.length} 个数据点 · ${cuDates[0]} ~ ${cuDates[cuDates.length - 1]}`, [
+      { label: "最新收盘价", value: fmt(cuStats.latest, 0), unit: "元/吨", sub: cuDates[cuDates.length - 1] },
       { label: "较前日涨跌", value: fmtSigned(cuLatest.cu_change, 0), unit: "元/吨", change: fmtSigned((cuLatest.cu_change / (cuStats.latest - cuLatest.cu_change)) * 100) + "%", dir: dirOf(cuLatest.cu_change || 0) },
       { label: "区间最高", value: fmt(cuStats.max, 0), unit: "元/吨" },
       { label: "区间最低", value: fmt(cuStats.min, 0), unit: "元/吨" },
       { label: "区间均价", value: fmt(cuStats.avg, 0), unit: "元/吨" },
     ], [
-      { kind: "line", heading: "电解铜价格走势（元/吨）", dates: cuDates, series: [{ name: "1#电解铜均价", data: cu.map((r) => r.cu_avg), color: UP }] },
+      { kind: "line", heading: "铜期货价格走势（元/吨）", dates: cuDates, series: [{ name: "铜主力连续收盘价", data: cu.map((r) => r.cu_avg), color: UP }] },
     ], "sec-cu");
 
-    // 电解铜库存
-    const cuinv = s.copper_inventory;
-    const cuinvDates = cuinv.map((r) => r.date);
-    const cuinvStats = windowStats(cuinv.map((r) => r.inventory));
-    simpleSection(root, "电解铜库存 · Mysteel 国内市场电解铜库存统计", `${cuinv.length} 个数据点 · ${cuinvDates[0]} ~ ${cuinvDates[cuinvDates.length - 1]}`, [
-      { label: "最新库存", value: fmtInt(cuinvStats.latest), unit: "吨", sub: cuinvDates[cuinvDates.length - 1] },
-      { label: "较上期变化", value: fmtSigned(cuinvStats.delta, 0), unit: "吨", change: fmtSigned((cuinvStats.delta / (cuinvStats.latest - cuinvStats.delta)) * 100) + "%", dir: dirOf(cuinvStats.delta || 0) },
-      { label: "区间最高", value: fmtInt(cuinvStats.max), unit: "吨" },
-      { label: "区间最低", value: fmtInt(cuinvStats.min), unit: "吨" },
-      { label: "区间均值", value: fmtInt(cuinvStats.avg), unit: "吨" },
-    ], [
-      { kind: "line", heading: "电解铜库存走势（吨）", dates: cuinvDates, series: [{ name: "库存", data: cuinv.map((r) => r.inventory), color: "#b66331" }] },
-    ], "sec-cuinv");
-
-    // 碳酸锂现货
+    // 碳酸锂期货
+    if (!has("lithium")) return finish(root, s);
     const li = s.lithium;
     const liDates = li.map((r) => r.date);
     const liStats = windowStats(li.map((r) => r.li_price));
-    simpleSection(root, "碳酸锂现货 · 电池级碳酸锂早盘价（Mysteel MMLC）", `${li.length} 个数据点 · ${liDates[0]} ~ ${liDates[liDates.length - 1]}`, [
-      { label: "最新早盘价格", value: fmtInt(liStats.latest), unit: "元/吨", sub: liDates[liDates.length - 1] },
+    simpleSection(root, "碳酸锂 · 广期所碳酸锂主力连续合约", `${li.length} 个交易日 · ${liDates[0]} ~ ${liDates[liDates.length - 1]}`, [
+      { label: "最新收盘价", value: fmtInt(liStats.latest), unit: "元/吨", sub: liDates[liDates.length - 1] },
       { label: "较上期变化", value: fmtSigned(liStats.delta, 0), unit: "元/吨", change: fmtSigned((liStats.delta / (liStats.latest - liStats.delta)) * 100) + "%", dir: dirOf(liStats.delta || 0) },
       { label: "区间最高", value: fmtInt(liStats.max), unit: "元/吨" },
       { label: "区间最低", value: fmtInt(liStats.min), unit: "元/吨" },
-      { label: "区间均值", value: fmtInt(liStats.avg), unit: "元/吨" },
+      { label: "区间均价", value: fmtInt(liStats.avg), unit: "元/吨" },
     ], [
-      { kind: "line", heading: "电池级碳酸锂价格走势（元/吨）", dates: liDates, series: [{ name: "电池级碳酸锂", data: li.map((r) => r.li_price), color: "#27ac78" }] },
+      { kind: "line", heading: "碳酸锂期货价格走势（元/吨）", dates: liDates, series: [{ name: "碳酸锂主力连续收盘价", data: li.map((r) => r.li_price), color: "#27ac78" }] },
     ], "sec-li");
 
-    // 碳酸锂仓单
-    const liw = s.lithium_warrants;
-    const liwDates = liw.map((r) => r.date);
-    const liwStats = windowStats(liw.map((r) => r.li_warrants));
-    simpleSection(root, "碳酸锂期货仓单 · 广期所 LC 主力合约", `${liw.length} 个交易日 · ${liwDates[0]} ~ ${liwDates[liwDates.length - 1]}`, [
-      { label: "最新仓单", value: fmtInt(liwStats.latest), unit: "手", sub: liwDates[liwDates.length - 1] },
-      { label: "环比变化", value: fmtSigned(liwStats.delta, 0), unit: "手", change: fmtSigned((liwStats.delta / (liwStats.latest - liwStats.delta)) * 100) + "%", dir: dirOf(liwStats.delta || 0) },
-      { label: "区间最高", value: fmtInt(liwStats.max), unit: "手" },
-      { label: "区间最低", value: fmtInt(liwStats.min), unit: "手" },
-      { label: "平均仓单", value: fmtInt(liwStats.avg), unit: "手" },
-    ], [
-      { kind: "line", heading: "碳酸锂期货仓单走势（手）", dates: liwDates, series: [{ name: "仓单", data: liw.map((r) => r.li_warrants), color: "#209c6c" }] },
-    ], "sec-liw");
 
-    // 黄金储备
-    const gold = s.gold_reserve;
-    const goldDates = gold.map((r) => r.date);
-    const goldLatest = gold[gold.length - 1];
-    const cumBuy = goldLatest.gold_tons - gold[0].gold_tons;
-    simpleSection(root, "央行黄金储备 · 月度储备变化（国家外汇管理局）", `${gold.length} 个月 · ${goldDates[0]} ~ ${goldDates[goldDates.length - 1]}`, [
-      { label: "最新储备量", value: fmtInt(goldLatest.gold_oz_wan), unit: "万盎司", sub: `${fmt(goldLatest.gold_tons)} 吨 · ${goldDates[goldDates.length - 1]}` },
-      { label: "环比变化", value: fmtSigned(goldLatest.change_tons) + " 吨", change: fmtSigned((goldLatest.change_tons / (goldLatest.gold_tons - goldLatest.change_tons)) * 100) + "%", dir: dirOf(goldLatest.change_tons || 0) },
-      { label: "累计增持", value: "+" + fmt(cumBuy) + " 吨", sub: `${goldDates[0]} 至 ${goldDates[goldDates.length - 1]}` },
-    ], [
-      { kind: "line", heading: "黄金储备走势（万盎司 / 吨）", dates: goldDates, series: [
-        { name: "万盎司", data: gold.map((r) => r.gold_oz_wan), color: "#e1ac24" },
-        { name: "吨", data: gold.map((r) => r.gold_tons), color: "#8b6fc7", connectNulls: true },
-      ], options: { yAxis: [{ type: "value", scale: true }, { type: "value", scale: true }] } },
-    ], "sec-gold");
-
-    // SCFI
-    const scfi = s.scfi;
-    const scfiDates = scfi.map((r) => r.date);
-    const scfiStats = windowStats(scfi.map((r) => r.scfi));
-    const ccfiLatest = scfi.filter((r) => r.ccfi != null).slice(-1)[0];
-    simpleSection(root, "集运运价 · SCFI 出口集装箱运价指数", `${scfi.length} 期 · ${scfiDates[0]} ~ ${scfiDates[scfiDates.length - 1]}`, [
-      { label: "最新 SCFI", value: fmt(scfiStats.latest), unit: "点", sub: scfiDates[scfiDates.length - 1] },
-      { label: "环比上期", value: fmtSigned(scfiStats.delta), unit: "点", change: fmtSigned((scfiStats.delta / (scfiStats.latest - scfiStats.delta)) * 100) + "%", dir: dirOf(scfiStats.delta || 0) },
-      { label: "区间最高", value: fmt(scfiStats.max), unit: "点" },
-      { label: "区间最低", value: fmt(scfiStats.min), unit: "点" },
-      { label: "CCFI 结算指数（参照）", value: ccfiLatest ? fmt(ccfiLatest.ccfi) : "--", unit: "点", sub: ccfiLatest ? ccfiLatest.date : "" },
-    ], [
-      { kind: "line", heading: "SCFI 综合指数走势（点）· CCFI 结算指数参照", dates: scfiDates, series: [
-        { name: "SCFI", data: scfi.map((r) => r.scfi), color: "#27a9b8" },
-        { name: "CCFI", data: scfi.map((r) => r.ccfi), color: "#d89024" },
-      ] },
-    ], "sec-scfi");
-
-    // 长江电力
-    const cyp = s.yangtze_power;
-    const cypLatest = cyp[cyp.length - 1];
-    const inflowRow = cyp.filter((r) => r.inflow != null).slice(-1)[0];
-    const genRow = cyp.filter((r) => r.total_gen_q != null).slice(-1)[0];
-    const sxRow = cyp.filter((r) => r.sanxia_q != null).slice(-1)[0];
-    simpleSection(root, "长江电力 · 季度来水与发电量完成情况", `${cyp.length} 个季度 · ${cyp[0].period_code_q} ~ ${cypLatest.period_code_q} · 发电量均为当季单季度值`, [
-      { label: "最新公告", value: cypLatest.period_code_q, sub: cypLatest.report_date },
-      { label: "三峡来水总量", value: inflowRow ? fmt(inflowRow.inflow) + " 亿m³" : "--", sub: inflowRow ? `${inflowRow.period_name_q || inflowRow.inflow_desc || ""}${inflowRow.inflow_yoy != null ? " · 同比 " + fmtSigned(inflowRow.inflow_yoy) + "%" : ""}` : "" },
-      { label: "梯级电站发电量 · 当季", value: genRow ? fmt(genRow.total_gen_q) + " 亿kWh" : "--", sub: genRow && genRow.total_gen_q_yoy != null ? "同比 " + fmtSigned(genRow.total_gen_q_yoy) + "%" : "" },
-      { label: "三峡电站发电量 · 当季", value: sxRow ? fmt(sxRow.sanxia_q) + " 亿kWh" : "--", sub: sxRow && sxRow.sanxia_q_yoy != null ? "同比 " + fmtSigned(sxRow.sanxia_q_yoy) + "%" : "" },
-    ], [
-      { kind: "bar", heading: "三峡水库来水总量（亿立方米）", note: "公告披露口径 · 多为累计值", dates: cyp.map((r) => r.period_code_q), series: [{ name: "来水总量", data: cyp.map((r) => r.inflow), color: "#2f80c7" }] },
-      { kind: "bar", heading: "梯级电站总发电量（亿千瓦时）", note: "当季单季度值", dates: cyp.map((r) => r.period_code_q), series: [
-        { name: "梯级总发电量", data: cyp.map((r) => r.total_gen_q), color: "#258ec1" },
-        { name: "三峡电站", data: cyp.map((r) => r.sanxia_q), color: "#d89024" },
-      ] },
-    ], "sec-cyp");
-
-    // 三峡水位
-    const tg = s.three_gorges_level;
-    const tgLatest = tg[tg.length - 1];
-    simpleSection(root, "三峡水库 · 实时水位", `${tg.length} 条记录 · ${tg[0].datetime} ~ ${tgLatest.datetime} · 长江水文网实时`, [
-      { label: "最新水位", value: fmt(tgLatest.level), unit: "m", sub: tgLatest.datetime },
-      { label: "出库流量", value: tgLatest.outflow != null ? fmtInt(tgLatest.outflow) : "--", unit: "m³/s", sub: "长江水文网实时" },
-      { label: "数据点数", value: fmtInt(tg.length), unit: "条", sub: `自 ${tg[0].datetime}` },
-    ], [
-      { kind: "line", heading: "三峡水库坝前水位（米）", dates: tg.map((r) => r.datetime), series: [{ name: "坝前水位", data: tg.map((r) => r.level), color: "#1ba184" }] },
-    ], "sec-tg");
 
     root.appendChild(el("div", "chart-foot se-mirror-foot",
-      `<p>本页为 <a href="https://stockeasy.top/dash#sec-hs300" target="_blank" rel="noreferrer">年华数据仪表盘（stockeasy.top，需登录）</a> 的完整镜像快照，格式与板块与原站一致；快照由计划任务自动刷新。</p>`));
+      `<p>数据全部来自公开来源：上海证券交易所（ETF 规模）、东方财富数据中心（融资融券汇总）、CCTD 中国煤炭市场网（动力煤）、SMM 上海有色网（铝 · 氧化铝）、上期所 / 广期所（铜 · 碳酸锂主力合约，新浪财经行情）。由 GitHub Actions 每个交易日自动抓取更新。</p>`));
 
     bindResize();
     setTimeout(() => STATE.charts.forEach((c) => c.resize()), 60);
