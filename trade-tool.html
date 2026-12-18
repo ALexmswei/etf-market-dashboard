@@ -116,6 +116,19 @@ textarea{width:100%;background:#0b1220;color:var(--txt);border:1px solid var(--l
     <div id="recList"></div>
   </div>
 
+  <div class="panel">
+    <h2>💾 数据文件（存到D盘）</h2>
+    <div style="font-size:14px;margin-bottom:8px">状态：<b id="fileStatus">未连接（数据暂存浏览器 localStorage）</b></div>
+    <div class="tools" style="margin-top:0">
+      <button id="btnPickFile">📁 选择 / 创建数据文件</button>
+      <button id="btnReauth" style="display:none">🔑 重新授权</button>
+    </div>
+    <div style="font-size:12px;color:var(--dim);margin-top:8px;line-height:1.7">
+      选择一个文件（建议放到 D:\，如 D:\做T助手数据.json）后，每笔记录都会同步写入该文件：
+      物理位置就在 D 盘、可随时复制备份、C 盘零占用。下次打开自动连回该文件。
+    </div>
+  </div>
+
   <div class="tools">
     <button id="btnExport">📤 导出备份</button>
     <button id="btnImport">📥 导入数据</button>
@@ -141,7 +154,79 @@ try { state = JSON.parse(localStorage.getItem(KEY)) || { ops: [], seq: 0 }; } ca
 if (!state.ops) state = { ops: [], seq: 0 };
 
 const $ = id => document.getElementById(id);
-function save(){ localStorage.setItem(KEY, JSON.stringify(state)); }
+function save(){ localStorage.setItem(KEY, JSON.stringify(state)); writeFile(); }
+
+/* ---- 数据文件（File System Access API，把数据实体存到 D 盘） ---- */
+let fileHandle = null;
+function idbOpen(){ return new Promise((res,rej)=>{ const rq=indexedDB.open("ttool-fs",1); rq.onupgradeneeded=()=>rq.result.createObjectStore("kv"); rq.onsuccess=()=>res(rq.result); rq.onerror=()=>rej(rq.error); }); }
+async function idbSet(k,v){ const db=await idbOpen(); return new Promise((res,rej)=>{ const tx=db.transaction("kv","readwrite"); tx.objectStore("kv").put(v,k); tx.oncomplete=()=>res(); tx.onerror=()=>rej(tx.error); }); }
+async function idbGet(k){ const db=await idbOpen(); return new Promise((res,rej)=>{ const tx=db.transaction("kv","readonly"); const rq=tx.objectStore("kv").get(k); rq.onsuccess=()=>res(rq.result); rq.onerror=()=>rej(rq.error); }); }
+function fileStatus(msg){ $("fileStatus").textContent = msg; }
+async function writeFile(){
+  if(!fileHandle) return;
+  try{
+    const perm = await fileHandle.queryPermission({ mode:"readwrite" });
+    if(perm !== "granted"){ fileStatus("数据文件已记住，需要点击 🔑 重新授权"); $("btnReauth").style.display=""; return; }
+    const w = await fileHandle.createWritable();
+    await w.write(JSON.stringify(state));
+    await w.close();
+    fileStatus("✅ 已自动保存到数据文件（" + fileHandle.name + "）");
+    $("btnReauth").style.display="none";
+  }catch(e){ fileStatus("写入失败：" + e.message); }
+}
+async function pickFile(){
+  try{
+    if(!window.showSaveFilePicker) throw new Error("当前浏览器不支持该功能，请用新版 Chrome 或 Edge 打开");
+    const [h] = await window.showSaveFilePicker({
+      suggestedName: "做T助手数据.json",
+      types: [{ description: "做T助手数据", accept: { "application/json": [".json"] } }],
+    });
+    fileHandle = h;
+    await idbSet("fshandle", h);
+    await writeFile();
+    toast("数据文件已连接，之后每笔记录自动写入该文件");
+  }catch(e){
+    if(e && e.name === "AbortError") return;
+    toast("连接失败：" + (e.message || e));
+  }
+}
+async function reauth(){
+  try{
+    if(!fileHandle) return;
+    const perm = await fileHandle.requestPermission({ mode:"readwrite" });
+    if(perm === "granted"){ await writeFile(); toast("已重新授权"); }
+    else { toast("未获得授权"); }
+  }catch(e){ toast("授权失败：" + e.message); }
+}
+async function initFile(){
+  try{
+    const h = await idbGet("fshandle");
+    if(!h) return;
+    fileHandle = h;
+    const perm = await h.queryPermission({ mode:"readwrite" });
+    if(perm !== "granted"){
+      fileStatus("已记住上次的数据文件（" + h.name + "），点击 🔑 重新授权后继续自动保存");
+      $("btnReauth").style.display="";
+      return;
+    }
+    const f = await h.getFile();
+    const txt = await f.text();
+    const d = JSON.parse(txt);
+    if(!Array.isArray(d.ops)) return;
+    // 以记录数多的一方为准（防止某一边漏记）
+    if(d.ops.length >= state.ops.length){
+      state = d; save();
+      fileStatus("✅ 已连接：" + f.name + "（" + d.ops.length + " 条记录，已自动保存）");
+    } else {
+      await writeFile();
+      fileStatus("✅ 已连接：" + f.name + "（已把浏览器中更新的 " + state.ops.length + " 条记录写回文件）");
+    }
+  }catch(e){
+    fileStatus("读取数据文件失败：" + (e.message || e));
+  }
+}
+$("btnPickFile").addEventListener("click", pickFile);
+$("btnReauth").addEventListener("click", reauth);
 function toast(msg){ const t=$("toast"); t.textContent=msg; t.style.display="block"; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display="none",2000); }
 function showErr(id,msg){ const e=$(id); e.textContent=msg; e.style.display=msg?"block":"none"; }
 function pad(n){ return String(n).padStart(2,"0"); }
@@ -371,7 +456,7 @@ $("btnClear").addEventListener("click", ()=>{
 });
 
 $("bTs").value=nowInput(); $("sTs").value=nowInput();
-render();
+initFile().then(()=>{ render(); });
 </script>
 </body>
 </html>
