@@ -181,7 +181,7 @@ async function pickFile(){
       suggestedName: "做T助手数据.json",
       types: [{ description: "做T助手数据", accept: { "application/json": [".json"] } }],
     });
-    await idbSet("fshandle", h);
+    await idbSet("fshandle", fileHandle);
     await writeFile();
     toast("数据文件已连接，之后每笔记录自动写入该文件");
   }catch(e){
