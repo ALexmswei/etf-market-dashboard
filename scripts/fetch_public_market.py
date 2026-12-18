@@ -185,25 +185,36 @@ def fetch_etf_shares(end_date: date) -> dict:
     while cursor <= end_date:
         chunks.append((cursor, min(cursor + timedelta(days=chunk_days - 1), end_date)))
         cursor = cursor + timedelta(days=chunk_days)
-    for code in szse_codes:
+    def fetch_szse_fund(code):
         values = {}
-        for chunk_start, chunk_end in chunks:
-            chunk_values = None
-            for attempt in range(4):
-                try:
-                    chunk_values = etf.fetch_szse_code(
-                        session, code, chunk_start, chunk_end
-                    )
-                    break
-                except RuntimeError as error:
-                    print(
-                        f"SZSE {code} {chunk_start}~{chunk_end} 第{attempt + 1}次失败: {error}",
-                        flush=True,
-                    )
-                    time.sleep(1.5 + attempt)
-            if chunk_values:
-                values.update(chunk_values)
-            time.sleep(0.4)
+        for round_no in range(2):
+            if round_no:
+                print(f"SZSE {code}: 整体重试第{round_no}轮", flush=True)
+                time.sleep(15)
+            for chunk_start, chunk_end in chunks:
+                chunk_values = None
+                for attempt in range(4):
+                    try:
+                        chunk_values = etf.fetch_szse_code(
+                            session, code, chunk_start, chunk_end
+                        )
+                        break
+                    except RuntimeError as error:
+                        print(
+                            f"SZSE {code} {chunk_start}~{chunk_end} "
+                            f"第{attempt + 1}次失败: {error}",
+                            flush=True,
+                        )
+                        time.sleep(1.5 + attempt)
+                if chunk_values:
+                    values.update(chunk_values)
+                time.sleep(0.4)
+            if values:
+                break
+        return values
+
+    for code in szse_codes:
+        values = fetch_szse_fund(code)
         for day_str, value_yi in values.items():
             records[(day_str, code)] = round(value_yi * 10000, 4)  # 亿份 -> 万份
         print(f"SZSE {code}: {len(values)} 行", flush=True)
