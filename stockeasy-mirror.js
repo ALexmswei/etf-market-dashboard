@@ -302,7 +302,7 @@
   /* ---------- 主入口 ---------- */
   function finish(root, s) {
     root.appendChild(el("div", "chart-foot se-mirror-foot",
-      `<p>数据全部来自公开来源：上海证券交易所（ETF 规模）、东方财富数据中心（融资融券汇总）、CCTD 中国煤炭市场网（动力煤）、SMM 上海有色网（铝 · 氧化铝）、上期所 / 广期所（铜 · 碳酸锂主力合约，新浪财经行情）。由 GitHub Actions 每个交易日自动抓取更新。</p>`));
+      `<p>数据全部来自公开来源：上海证券交易所（ETF 规模）、东方财富数据中心（融资融券汇总）、CCTD 中国煤炭市场网（动力煤）、SMM 上海有色网（铝 · 氧化铝）、上期所 / 广期所（铜 · 碳酸锂主力合约，新浪财经行情）、巨潮资讯（长江电力季度公告）、国家外汇管理局（官方储备资产）、长江水文网（三峡实时水情）。由 GitHub Actions 每个交易日自动抓取更新。</p>`));
   }
   function render(root, data) {
     disposeCharts();
@@ -406,10 +406,59 @@
       { kind: "line", heading: "碳酸锂期货价格走势（元/吨）", dates: liDates, series: [{ name: "碳酸锂主力连续收盘价", data: li.map((r) => r.li_price), color: "#27ac78" }] },
     ], "sec-li");
 
+    // 长江电力（季度公告）
+    if (!has("yangtze_power")) return finish(root, s);
+    const cyp = s.yangtze_power;
+    const cypLatest = cyp[cyp.length - 1];
+    const inflowRow = cyp.filter((r) => r.inflow != null).slice(-1)[0];
+    const genRow = cyp.filter((r) => r.total_gen_q != null).slice(-1)[0];
+    const sxRow = cyp.filter((r) => r.sanxia_q != null).slice(-1)[0];
+    simpleSection(root, "长江电力 · 季度来水与发电量完成情况", `${cyp.length} 个季度 · ${cyp[0].period_code_q} ~ ${cypLatest.period_code_q} · 发电量均为当季单季度值`, [
+      { label: "最新公告", value: cypLatest.period_code_q, sub: cypLatest.report_date },
+      { label: "三峡来水总量", value: inflowRow ? fmt(inflowRow.inflow) + " 亿m³" : "--", sub: inflowRow && inflowRow.inflow_yoy != null ? "同比 " + fmtSigned(inflowRow.inflow_yoy) + "%" : "" },
+      { label: "梯级电站发电量 · 当季", value: genRow ? fmt(genRow.total_gen_q) + " 亿kWh" : "--", sub: genRow && genRow.total_gen_q_yoy != null ? "同比 " + fmtSigned(genRow.total_gen_q_yoy) + "%" : "" },
+      { label: "三峡电站发电量 · 当季", value: sxRow ? fmt(sxRow.sanxia_q) + " 亿kWh" : "--", sub: sxRow && sxRow.sanxia_q_yoy != null ? "同比 " + fmtSigned(sxRow.sanxia_q_yoy) + "%" : "" },
+    ], [
+      { kind: "bar", heading: "三峡水库来水总量（亿立方米）", note: "公告披露口径（单季或累计，以公告原文为准）", dates: cyp.map((r) => r.period_code_q), series: [{ name: "来水总量", data: cyp.map((r) => r.inflow), color: "#2f80c7" }] },
+      { kind: "bar", heading: "梯级电站总发电量（亿千瓦时）", note: "当季单季度值", dates: cyp.map((r) => r.period_code_q), series: [
+        { name: "梯级总发电量", data: cyp.map((r) => r.total_gen_q), color: "#258ec1" },
+        { name: "三峡电站", data: cyp.map((r) => r.sanxia_q), color: "#d89024" },
+      ] },
+    ], "sec-cyp");
+
+    // 央行黄金储备
+    if (!has("gold_reserve")) return finish(root, s);
+    const gold = s.gold_reserve;
+    const goldDates = gold.map((r) => r.date);
+    const goldLatest = gold[gold.length - 1];
+    const goldPrev = gold[gold.length - 2];
+    const goldStats = windowStats(gold.map((r) => r.gold_usd));
+    simpleSection(root, "央行黄金储备 · 官方储备资产（国家外汇管理局）", `${gold.length} 个月 · ${goldDates[0]} ~ ${goldDates[goldDates.length - 1]} · 黄金按估值（亿美元）`, [
+      { label: "最新黄金储备", value: fmt(goldLatest.gold_usd), unit: "亿美元", sub: goldLatest.date },
+      { label: "环比变化", value: goldPrev ? fmtSigned(goldLatest.gold_usd - goldPrev.gold_usd) : "--", unit: "亿美元", change: goldPrev ? fmtSigned(((goldLatest.gold_usd - goldPrev.gold_usd) / goldPrev.gold_usd) * 100) + "%" : "", dir: dirOf(goldPrev ? goldLatest.gold_usd - goldPrev.gold_usd : 0) },
+      { label: "区间最高", value: fmt(goldStats.max), unit: "亿美元" },
+      { label: "区间最低", value: fmt(goldStats.min), unit: "亿美元" },
+    ], [
+      { kind: "line", heading: "黄金储备走势（亿美元）", dates: goldDates, series: [{ name: "黄金储备", data: gold.map((r) => r.gold_usd), color: "#e1ac24" }] },
+    ], "sec-gold");
+
+    // 三峡水位
+    if (!has("three_gorges_level")) return finish(root, s);
+    const tg = s.three_gorges_level;
+    const tgLatest = tg[tg.length - 1];
+    simpleSection(root, "三峡水库 · 实时水位", `${tg.length} 条记录 · ${tg[0].datetime} ~ ${tgLatest.datetime} · 长江水文网实时`, [
+      { label: "最新水位", value: fmt(tgLatest.level), unit: "m", sub: tgLatest.datetime },
+      { label: "出库流量", value: tgLatest.outflow != null ? fmtInt(tgLatest.outflow) : "--", unit: "m³/s", sub: "长江水文网实时" },
+      { label: "入库流量", value: tgLatest.inflow != null ? fmtInt(tgLatest.inflow) : "--", unit: "m³/s", sub: "长江水文网实时" },
+      { label: "数据点数", value: fmtInt(tg.length), unit: "条", sub: `自 ${tg[0].datetime}` },
+    ], [
+      { kind: "line", heading: "三峡水库坝前水位（米）", dates: tg.map((r) => r.datetime), series: [{ name: "坝前水位", data: tg.map((r) => r.level), color: "#1ba184" }] },
+    ], "sec-tg");
+
 
 
     root.appendChild(el("div", "chart-foot se-mirror-foot",
-      `<p>数据全部来自公开来源：上海证券交易所（ETF 规模）、东方财富数据中心（融资融券汇总）、CCTD 中国煤炭市场网（动力煤）、SMM 上海有色网（铝 · 氧化铝）、上期所 / 广期所（铜 · 碳酸锂主力合约，新浪财经行情）。由 GitHub Actions 每个交易日自动抓取更新。</p>`));
+      `<p>数据全部来自公开来源：上海证券交易所（ETF 规模）、东方财富数据中心（融资融券汇总）、CCTD 中国煤炭市场网（动力煤）、SMM 上海有色网（铝 · 氧化铝）、上期所 / 广期所（铜 · 碳酸锂主力合约，新浪财经行情）、巨潮资讯（长江电力季度公告）、国家外汇管理局（官方储备资产）、长江水文网（三峡实时水情）。由 GitHub Actions 每个交易日自动抓取更新。</p>`));
 
     bindResize();
     setTimeout(() => STATE.charts.forEach((c) => c.resize()), 60);

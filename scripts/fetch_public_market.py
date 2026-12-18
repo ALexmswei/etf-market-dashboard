@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import io
 import json
 import re
 import sys
@@ -20,6 +21,15 @@ from datetime import date, timedelta, datetime, timezone
 from pathlib import Path
 
 import requests
+
+try:
+    import fitz  # PyMuPDF: 解析长电季度公告 PDF
+except ImportError:  # pragma: no cover
+    fitz = None
+try:
+    import openpyxl  # 解析外管局官方储备资产 xlsx
+except ImportError:  # pragma: no cover
+    openpyxl = None
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -376,6 +386,198 @@ def build_aluminum() -> list:
     return rows
 
 
+def fetch_yangtze_power() -> list:
+    """长江电力季度发电量公告（巨潮资讯公开PDF），提取来水与发电量。"""
+    if fitz is None:
+        raise RuntimeError("PyMuPDF 未安装")
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    response = session.post(
+        "http://www.cninfo.com.cn/new/hisAnnouncement/query",
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            "Referer": "http://www.cninfo.com.cn/new/disclosure/stock?stockCode=600900",
+        },
+        data={
+            "pageNum": "1",
+            "pageSize": "50",
+            "column": "sse",
+            "tabName": "fulltext",
+            "plate": "sh",
+            "stock": "600900,gssh0600900",
+            "searchkey": "发电量",
+            "secDate": "",
+            "category": "",
+            "trade": "",
+            "seDate": "2020-01-01~2099-12-31",
+            "sortName": "",
+            "sortType": "",
+            "isHLtitle": "true",
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    announcements = (response.json().get("announcements") or [])
+    quarter_map = {"一季度": "第一季度", "半年度": "半年度", "三季度": "第三季度", "四季度": "第四季度"}
+    quarter_code = {"一季度": "Q1", "半年度": "Q2", "三季度": "Q3", "四季度": "Q4"}
+    rows = []
+    for ann in announcements:
+        title = re.sub(r"<[^>]+>", "", ann.get("announcementTitle") or "")
+        year_m = re.search(r"(\d{4})\s*年", title)
+        q_m = next((q for q in quarter_map if q in title), None)
+        if not (year_m and q_m):
+            continue
+        url = "http://static.cninfo.com.cn/" + ann["adjunctUrl"]
+        try:
+            pdf = session.get(url, timeout=40)
+            doc = fitz.open(stream=pdf.content, filetype="pdf")
+            text = "".join(page.get_text() for page in doc)
+        except Exception as error:  # noqa: BLE001
+            print(f"公告解析失败 {title}: {error}", flush=True)
+            continue
+        flat = re.sub(r"\s+", "", text)
+        inflow_m = re.search(
+            r"三峡水库来水总量约(\d+(?:\.\d+)?)亿立方米，较上年同期偏(丰|枯)(\d+(?:\.\d+)?)%", flat
+        )
+        gen_m = re.search(
+            r"第[一二三四]季度公司境内所属六座梯级电站总发电量约(\d+(?:\.\d+)?)亿千瓦时，"
+            r"较上年同期(增加|减少)(\d+(?:\.\d+)?)%",
+            flat,
+        )
+        sx_m = re.search(r"三峡电站(-?\d+(?:\.\d+)?)(-?\d+(?:\.\d+)?)(-?\d+(?:\.\d+)?)(-?\d+(?:\.\d+)?)", flat)
+        total_m = re.search(r"合计(-?\d+(?:\.\d+)?)(-?\d+(?:\.\d+)?)(-?\d+(?:\.\d+)?)(-?\d+(?:\.\d+)?)", flat)
+        if not (inflow_m or gen_m or sx_m):
+            continue
+        report_date = datetime.fromtimestamp(ann["announcementTime"] / 1000).strftime("%Y-%m-%d")
+        rows.append(
+            {
+                "period_code_q": f"{year_m.group(1)}{quarter_code[q_m]}",
+                "period_name_q": quarter_map[q_m],
+                "report_date": report_date,
+                "title": title,
+                "inflow": float(inflow_m.group(1)) if inflow_m else None,
+                "inflow_yoy": (
+                    float(inflow_m.group(3)) * (1 if inflow_m.group(2) == "丰" else -1)
+                    if inflow_m
+                    else None
+                ),
+                "total_gen_q": float(gen_m.group(1)) if gen_m else (
+                    float(total_m.group(1)) if total_m else None
+                ),
+                "total_gen_q_yoy": (
+                    float(gen_m.group(3)) * (1 if gen_m.group(2) == "增加" else -1)
+                    if gen_m
+                    else (float(total_m.group(2)) if total_m else None)
+                ),
+                "sanxia_q": float(sx_m.group(1)) if sx_m else None,
+                "sanxia_q_yoy": float(sx_m.group(2)) if sx_m else None,
+            }
+        )
+    rows.sort(key=lambda r: r["report_date"])
+    print(f"yangtze_power: {len(rows)} 行", flush=True)
+    return rows
+
+
+def fetch_gold_reserve() -> list:
+    """央行黄金储备：外管局《官方储备资产》当年度表格（黄金按亿美元估值）。"""
+    if openpyxl is None:
+        raise RuntimeError("openpyxl 未安装")
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    home = session.get("https://www.safe.gov.cn/safe/index.html", timeout=30)
+    home.encoding = "utf-8"
+    link_m = re.search(r'href="([^"]+)"[^>]*>[^<]*官方储备资产[^<]*<', home.text)
+    if not link_m:
+        raise RuntimeError("外管局首页未找到《官方储备资产》入口")
+    page_url = "https://www.safe.gov.cn" + link_m.group(1)
+    page = session.get(page_url, timeout=30)
+    page.encoding = "utf-8"
+    xlsx_m = re.search(r'href="([^"]+\.xlsx)"', page.text)
+    if not xlsx_m:
+        raise RuntimeError("储备资产页面未找到 xlsx 附件")
+    xlsx_url = "https://www.safe.gov.cn" + xlsx_m.group(1)
+    workbook = openpyxl.load_workbook(
+        io.BytesIO(session.get(xlsx_url, timeout=60).content), data_only=True
+    )
+    sheet = workbook.active
+    header = None
+    gold_row = None
+    for row in sheet.iter_rows(values_only=True):
+        cells = list(row)
+        if header is None and any(isinstance(c, str) and "Item" in c for c in cells):
+            header = cells
+            continue
+        if header and any(isinstance(c, str) and "黄金" in c for c in cells):
+            gold_row = cells
+            break
+    if not (header and gold_row):
+        raise RuntimeError("储备资产表未解析到黄金行")
+    rows = []
+    for idx, cell in enumerate(header):
+        if isinstance(cell, (int, float)) and 1900 < cell < 2100:
+            month = f"{int(cell)}.{int(round((cell - int(cell)) * 100)):02d}"
+            raw = gold_row[idx] if idx < len(gold_row) else None
+            if isinstance(raw, (int, float)):
+                value = float(raw)
+            elif isinstance(raw, str):
+                try:
+                    value = float(raw.replace("\xa0", "").strip())
+                except ValueError:
+                    continue
+            else:
+                continue
+            rows.append({"date": month, "gold_usd": round(value, 2)})
+    print(f"gold_reserve: {len(rows)} 行", flush=True)
+    return rows
+
+
+THREE_GORGES_URL = "http://www.cjh.com.cn/sqindex.html"
+THREE_GORGES_HISTORY = ROOT / "data" / "three-gorges-history.json"
+
+
+def fetch_three_gorges_level() -> list:
+    """三峡水库实时水位：长江水文网 sqindex 内嵌 JSON，按日留存历史。"""
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    response = session.get(THREE_GORGES_URL, timeout=30)
+    response.encoding = "utf-8"
+    data_m = re.search(r"var\s+sssq\s*=\s*(\[.*?\]);", response.text, re.S)
+    if not data_m:
+        raise RuntimeError("长江水文网页面未找到水情数据")
+    stations = json.loads(data_m.group(1))
+    station = next((s for s in stations if str(s.get("stcd")) == "60106980"), None)
+    if not station:
+        raise RuntimeError("未找到三峡水库测站数据")
+    ts = int(station.get("tm", 0)) // 1000
+    latest = {
+        "timestamp": ts,
+        "datetime": datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S"),
+        "level": float(station.get("z")) if station.get("z") not in (None, "") else None,
+        "inflow": float(station["q"]) if station.get("q") not in (None, "") else None,
+        "outflow": float(station["oq"]) if station.get("oq") not in (None, "") else None,
+    }
+    history = {"rows": []}
+    if THREE_GORGES_HISTORY.exists():
+        try:
+            history = json.loads(THREE_GORGES_HISTORY.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            history = {"rows": []}
+    rows = history.get("rows", [])
+    if not rows or rows[-1].get("timestamp") != latest["timestamp"]:
+        rows.append(latest)
+        rows = rows[-400:]
+        history = {
+            "updatedAt": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
+            "rows": rows,
+        }
+        THREE_GORGES_HISTORY.write_text(
+            json.dumps(history, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+    print(f"three_gorges_level: {len(rows)} 行（最新 {latest['datetime']}）", flush=True)
+    return rows
+
+
 def main() -> int:
     end_date = date.today()
     series = {}
@@ -392,6 +594,9 @@ def main() -> int:
     safe("aluminum", build_aluminum)
     safe("copper", build_copper)
     safe("lithium", build_lithium)
+    safe("yangtze_power", fetch_yangtze_power)
+    safe("gold_reserve", fetch_gold_reserve)
+    safe("three_gorges_level", fetch_three_gorges_level)
 
     tz = timezone(timedelta(hours=8))
     payload = {

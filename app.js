@@ -23,6 +23,9 @@ const MIRROR_SECTIONS = {
   alumina: "sec-alu",
   copperPrice: "sec-cu",
   lithium: "sec-li",
+  goldReserve: "sec-gold",
+  hydropower: "sec-cyp",
+  threeGorges: "sec-tg",
 };
 const MIRROR_IDS = new Set(Object.keys(MIRROR_SECTIONS));
 const MENU = [
@@ -45,6 +48,14 @@ const MENU = [
       { id: "alumina", label: "电解铝 · 氧化铝", color: "#df7b2d" },
       { id: "copperPrice", label: "电解铜价格", color: "#d8a028" },
       { id: "lithium", label: "碳酸锂 期货", color: "#27ac78" },
+      { id: "goldReserve", label: "黄金储备", color: "#e1ac24" },
+    ],
+  },
+  {
+    group: "水电",
+    items: [
+      { id: "hydropower", label: "长电来水发电", color: "#258ec1" },
+      { id: "threeGorges", label: "三峡水库水位", color: "#1ba184" },
     ],
   },
 ];
@@ -1114,9 +1125,7 @@ async function loadData({ preservePage = false } = {}) {
     return;
   }
   const requested = new URLSearchParams(window.location.search).get("page");
-  if (requested === "threeGorges") {
-    selectPage("csi300", false);
-  } else if (requested && MIRROR_IDS.has(requested)) {
+  if (requested && MIRROR_IDS.has(requested)) {
     selectPage(requested, false, MIRROR_SECTIONS[requested]);
   } else if (requested && (ETF_PAGE_IDS.has(requested) || state.catalog[requested])) {
     selectPage(requested, false);

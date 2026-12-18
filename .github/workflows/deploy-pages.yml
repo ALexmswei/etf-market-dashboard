@@ -32,7 +32,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install collector dependencies
-        run: python -m pip install requests
+        run: python -m pip install requests openpyxl PyMuPDF
 
       - name: Refresh market data
         continue-on-error: true
@@ -45,7 +45,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/etf-boards.json data/commodity-data.json data/market-data.json
+          git add data/etf-boards.json data/commodity-data.json data/market-data.json data/three-gorges-history.json
           if ! git diff --cached --quiet; then
             git commit -m "chore: refresh market data [skip ci]"
             git push
