@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>做T助手 · 神火股份</title>
+<style>
+:root{
+  --bg:#0e1522;--card-solid:#162032;--line:#25314a;--txt:#e8eef7;
+  --dim:#8fa0b8;--red:#e5484d;--green:#30a46c;--amber:#f5a524;--blue:#3e8fdd;--purple:#9b7fd4;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:"Microsoft YaHei",system-ui,sans-serif;font-size:16px}
+.wrap{max-width:560px;margin:0 auto;padding:14px 12px 60px}
+header h1{margin:0;font-size:22px}
+header .sub{color:var(--dim);font-size:13px;margin-top:4px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.card-s{background:var(--card-solid);border:1px solid var(--line);border-radius:10px;padding:10px 8px;text-align:center}
+.card-s .v{font-size:18px;font-weight:700}
+.card-s .l{font-size:12px;color:var(--dim);margin-top:3px}
+.up{color:var(--red)} .dn{color:var(--green)} .flat{color:var(--txt)}
+.panel{background:var(--card-solid);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0}
+.panel h2{margin:0 0 10px;font-size:16px}
+.row{display:flex;gap:8px;align-items:flex-end}
+.row .f{flex:1}
+.f label{display:block;font-size:12px;color:var(--dim);margin-bottom:4px}
+.f input{width:100%;background:#0b1220;border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:9px 10px;font-size:16px}
+.f input:focus{outline:1px solid var(--blue)}
+.btn{border:0;border-radius:8px;padding:11px 0;font-size:16px;font-weight:700;width:100%;cursor:pointer}
+.btn-buy{background:var(--red);color:#fff;margin-top:10px}
+.btn-sell{background:var(--blue);color:#fff;margin-top:10px}
+.avail{font-size:13px;color:var(--dim);margin-top:6px}
+.alert{border:1px solid #7a4d00;background:#2a1c00;border-radius:10px;padding:10px 12px;margin:12px 0;font-size:14px}
+.alert b{color:var(--amber)}
+.lot{background:var(--card-solid);border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:10px;padding:10px 12px;margin:8px 0}
+.lot.carry{border-left-color:var(--amber);background:#1f1a08}
+.lot.closed{opacity:.55;border-left-color:var(--green)}
+.lot.short{border-left-color:var(--purple)}
+.short-tag{background:#2a1440;color:var(--purple);border-radius:6px;font-size:12px;padding:2px 8px}
+.lot .t{display:flex;justify-content:space-between;align-items:center}
+.lot .no{font-weight:700;font-size:15px}
+.lot .badge{font-size:12px;border-radius:6px;padding:2px 8px;margin-left:6px}
+.badge.today{background:#12213c;color:var(--blue)}
+.badge.carry1{background:#2a1c00;color:var(--amber)}
+.badge.carryn{background:#3d1206;color:var(--red)}
+.lot .line{display:flex;justify-content:space-between;font-size:14px;margin-top:5px}
+.lot .line .d{color:var(--dim)}
+.lot .sub{font-size:12px;color:var(--dim);margin-top:5px;line-height:1.7}
+.del{background:none;border:1px solid var(--line);color:var(--dim);border-radius:6px;font-size:12px;padding:2px 8px;cursor:pointer}
+.rec{background:var(--card-solid);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;font-size:14px}
+.rec .t{display:flex;justify-content:space-between;margin-bottom:4px;align-items:center}
+.rec .m{color:var(--dim);font-size:12px;line-height:1.7}
+.pos{color:var(--red)} .neg{color:var(--green)}
+.empty{text-align:center;color:var(--dim);font-size:14px;padding:18px 0}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.tools button{flex:1;background:var(--card-solid);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:10px 6px;font-size:14px;cursor:pointer}
+textarea{width:100%;background:#0b1220;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px;height:90px;display:none;margin-top:10px}
+.foot{color:var(--dim);font-size:12px;margin-top:14px;line-height:1.8;text-align:center}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#223047;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;display:none;z-index:9}
+.err{color:var(--red);font-size:13px;margin-top:6px;display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>做T助手 · 神火股份 000933</h1>
+    <div class="sub">正T（先买后卖）+ 倒T（先卖后买）自动配对 · 数据仅存本设备浏览器</div>
+  </header>
+
+  <div class="cards">
+    <div class="card-s"><div class="v" id="sLong">0</div><div class="l">待卖持仓(股)</div></div>
+    <div class="card-s"><div class="v" id="sAvg">--</div><div class="l">待卖均价</div></div>
+    <div class="card-s"><div class="v" id="sShort">0</div><div class="l">倒T待买回(股)</div></div>
+    <div class="card-s"><div class="v" id="sCarry">0</div><div class="l">跨日未了结</div></div>
+    <div class="card-s"><div class="v" id="sProfitToday">0</div><div class="l">今日已实现(元)</div></div>
+    <div class="card-s"><div class="v" id="sProfitAll">0</div><div class="l">累计已实现(元)</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>✍️ 买入 <span style="font-size:12px;color:var(--dim)">（正T买入 / 倒T买回，自动判断）</span></h2>
+    <div class="row">
+      <div class="f"><label>日期时间（可改，用于补录）</label><input type="datetime-local" id="bTs"></div>
+      <div class="f"><label>买入价(元)</label><input type="number" inputmode="decimal" step="0.01" id="bPrice" placeholder="如 18.55"></div>
+      <div class="f"><label>股数</label><input type="number" inputmode="numeric" step="100" id="bQty" placeholder="如 500"></div>
+    </div>
+    <div class="err" id="bErr"></div>
+    <button class="btn btn-buy" id="doBuy">＋ 记一笔买入</button>
+  </div>
+
+  <div class="panel">
+    <h2>💸 卖出 <span style="font-size:12px;color:var(--dim)">（正T卖出 / 倒T先卖，自动判断）</span></h2>
+    <div class="row">
+      <div class="f"><label>日期时间（可改）</label><input type="datetime-local" id="sTs"></div>
+      <div class="f"><label>卖出价(元)</label><input type="number" inputmode="decimal" step="0.01" id="sPrice" placeholder="如 18.75"></div>
+      <div class="f"><label>股数</label><input type="number" inputmode="numeric" step="100" id="sQty" placeholder="如 800"></div>
+    </div>
+    <div class="err" id="sErr"></div>
+    <button class="btn btn-sell" id="doSell">－ 记一笔卖出</button>
+    <div class="avail">当前待卖持仓：<b id="availQty">0</b> 股（卖出多于持仓时，超出部分自动记为倒T待买回）</div>
+  </div>
+
+  <div id="carryBox"></div>
+
+  <div class="panel">
+    <h2>📊 持仓批次（待卖出）</h2>
+    <div id="lotList"></div>
+  </div>
+
+  <div class="panel">
+    <h2>🔄 倒T待买回</h2>
+    <div id="shortList"></div>
+  </div>
+
+  <div class="panel">
+    <h2>🧾 交易记录（最新在上）</h2>
+    <div id="recList"></div>
+  </div>
+
+  <div class="tools">
+    <button id="btnExport">📤 导出备份</button>
+    <button id="btnImport">📥 导入数据</button>
+    <button id="btnDemo">🧪 示例数据</button>
+    <button id="btnClear">🗑 清空全部</button>
+  </div>
+  <textarea id="ioBox" placeholder="导出的数据会出现在这里；导入时把备份 JSON 粘贴到这里再点“确定导入”"></textarea>
+  <button class="btn" id="btnImportDo" style="background:#223047;display:none">确定导入</button>
+
+  <div class="foot">
+    使用方法：同花顺成交一笔，就在这里记一笔（价格、股数、时间自动记录）。<br>
+    先买后卖＝正T：卖出自动配对最早的未卖批次算差价。<br>
+    先卖后买＝倒T：卖出超出持仓的部分自动记为“待买回”，之后买入自动配对买回算差价。<br>
+    跨日未卖/未买回的批次会在顶部持续提醒。换设备用 导出→导入 迁移。
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+const KEY = "ttool-000933-v2";
+let state = { ops: [], seq: 0 };
+try { state = JSON.parse(localStorage.getItem(KEY)) || { ops: [], seq: 0 }; } catch(e) { state = { ops: [], seq: 0 }; }
+if (!state.ops) state = { ops: [], seq: 0 };
+
+const $ = id => document.getElementById(id);
+function save(){ localStorage.setItem(KEY, JSON.stringify(state)); }
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.style.display="block"; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display="none",2000); }
+function showErr(id,msg){ const e=$(id); e.textContent=msg; e.style.display=msg?"block":"none"; }
+function pad(n){ return String(n).padStart(2,"0"); }
+function toLocalInput(ts){ const d=new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function dayKey(ts){ const d=new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+function todayKey(){ return dayKey(Date.now()); }
+function fmt(n,d=2){ return Number(n).toLocaleString("zh-CN",{minimumFractionDigits:d,maximumFractionDigits:d}); }
+function timeStr(ts){ const d=new Date(ts); return `${dayKey(ts)} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function nextId(){ state.seq=(state.seq||0)+1; return state.seq; }
+
+/* 核心回放：维护多头批次(lots)与空头批次(shorts)，按时间顺序处理买卖 */
+function replay(){
+  const lots=[], shorts=[], recs=[];
+  for(const op of state.ops){
+    if(op.type==="buy"){
+      let need=op.qty; const matches=[];
+      for(const sh of shorts){
+        if(need<=0) break;
+        if(sh.remaining<=0) continue;
+        const take=Math.min(sh.remaining,need);
+        sh.remaining-=take; need-=take;
+        const profit=+((sh.price-op.price)*take).toFixed(2);
+        sh.closes.push({opId:op.id, ts:op.ts, price:op.price, qty:take, profit});
+        matches.push({no:sh.no, qty:take, refPrice:sh.price, profit});
+      }
+      let newLotNo=null;
+      if(need>0){
+        const lot={ no:lots.length+1, opId:op.id, ts:op.ts, price:op.price, qty:need, remaining:need, closes:[] };
+        lots.push(lot); newLotNo=lot.no;
+      }
+      recs.push({ op, matches, newLotNo, leftShort:need });
+    } else {
+      let need=op.qty; const matches=[];
+      for(const lot of lots){
+        if(need<=0) break;
+        if(lot.remaining<=0) continue;
+        const take=Math.min(lot.remaining,need);
+        lot.remaining-=take; need-=take;
+        const profit=+((op.price-lot.price)*take).toFixed(2);
+        lot.closes.push({opId:op.id, ts:op.ts, price:op.price, qty:take, profit});
+        matches.push({no:lot.no, qty:take, refPrice:lot.price, profit});
+      }
+      let newShortNo=null;
+      if(need>0){
+        const sh={ no:shorts.length+1, opId:op.id, ts:op.ts, price:op.price, qty:need, remaining:need, closes:[] };
+        shorts.push(sh); newShortNo=sh.no;
+      }
+      recs.push({ op, matches, newShortNo, leftLong:need });
+    }
+  }
+  return { lots, shorts, recs };
+}
+const longRemain = lots => lots.reduce((a,l)=>a+l.remaining,0);
+const shortRemain = shorts => shorts.reduce((a,s)=>a+s.remaining,0);
+
+function render(){
+  const { lots, shorts, recs } = replay();
+  const today = todayKey();
+  const remLots = lots.filter(l=>l.remaining>0);
+  const remShorts = shorts.filter(s=>s.remaining>0);
+  const rem = longRemain(lots);
+  const avg = rem>0 ? remLots.reduce((a,l)=>a+l.remaining*l.price,0)/rem : 0;
+  const allProfit = recs.flatMap(r=>r.matches).reduce((a,m)=>a+m.profit,0);
+  const todayProfit = recs.filter(r=>dayKey(r.op.ts)===today).flatMap(r=>r.matches).reduce((a,m)=>a+m.profit,0);
+  const carryLots = remLots.filter(l=>dayKey(l.ts)!==today);
+  const carryShorts = remShorts.filter(s=>dayKey(s.ts)!==today);
+  const carryN = carryLots.length + carryShorts.length;
+
+  $("sLong").textContent = fmt(rem,0);
+  $("sAvg").textContent = rem>0 ? fmt(avg) : "--";
+  $("sShort").textContent = fmt(shortRemain(shorts),0);
+  $("sShort").className = "v" + (remShorts.length ? " up" : "");
+  $("sCarry").textContent = carryN;
+  $("sCarry").className = "v" + (carryN ? " up" : "");
+  const tp=$("sProfitToday"); tp.textContent=(todayProfit>0?"+":"")+fmt(todayProfit); tp.className="v "+(todayProfit>0?"up":todayProfit<0?"dn":"flat");
+  const ta=$("sProfitAll"); ta.textContent=(allProfit>0?"+":"")+fmt(allProfit); ta.className="v "+(allProfit>0?"up":allProfit<0?"dn":"flat");
+  $("availQty").textContent = fmt(rem,0);
+
+  // 跨日提醒
+  if(carryN){
+    const parts=[];
+    carryLots.forEach(l=>parts.push(`批次#${l.no}（${dayKey(l.ts)}买 ${l.remaining} 股 @ ${fmt(l.price)}，未卖）`));
+    carryShorts.forEach(s=>parts.push(`倒T#S${s.no}（${dayKey(s.ts)}卖 ${s.remaining} 股 @ ${fmt(s.price)}，未买回）`));
+    $("carryBox").innerHTML = `<div class="alert"><b>⏰ 跨日未了结提醒</b>：还有 ${carryN} 笔没处理完，别忘了！<br>` + parts.join("<br>") + `</div>`;
+  } else { $("carryBox").innerHTML=""; }
+
+  // 持仓批次
+  const lotEls=[...lots].reverse().map(l=>{
+    const closed = l.remaining<=0;
+    const days = Math.floor((Date.now()-new Date(dayKey(l.ts)).getTime())/86400000);
+    let badge, cls="";
+    if(closed){ badge=`<span class="badge today">已卖完</span>`; cls="closed"; }
+    else if(dayKey(l.ts)===today){ badge=`<span class="badge today">今日买入</span>`; }
+    else { badge=`<span class="badge ${days===1?"carry1":"carryn"}">跨日${days}天未卖</span>`; cls="carry"; }
+    const closedQty=l.qty-l.remaining;
+    const profit=l.closes.reduce((a,c)=>a+c.profit,0);
+    return `<div class="lot ${cls}">
+      <div class="t"><span class="no">#${l.no} 买入 ${fmt(l.price)} × ${l.qty}</span><span>${badge}<button class="del" data-dellot="${l.opId}">撤销</button></span></div>
+      <div class="line"><span>买入时间</span><span class="d">${timeStr(l.ts)}</span></div>
+      <div class="line"><span>${closed?"状态":"未卖剩余"}</span><span class="d">${closed?"已全部卖出":`<b>${l.remaining}</b> 股`}</span></div>
+      ${closedQty>0?`<div class="line"><span>该批已实现盈亏</span><span class="d ${profit>0?"pos":profit<0?"neg":""}">${profit>0?"+":""}${fmt(profit)} 元</span></div>
+      <div class="sub">卖出明细：${l.closes.map(c=>`${timeStr(c.ts)} 卖 ${fmt(c.price)}×${c.qty}（${c.profit>0?"+":""}${fmt(c.profit)}）`).join("；")}</div>`:""}
+    </div>`;
+  });
+  $("lotList").innerHTML=lotEls.join("")||`<div class="empty">暂无持仓批次</div>`;
+
+  // 倒T待买回
+  const shortEls=[...shorts].reverse().map(s=>{
+    const closed=s.remaining<=0;
+    const days=Math.floor((Date.now()-new Date(dayKey(s.ts)).getTime())/86400000);
+    let badge, cls="short";
+    if(closed){ badge=`<span class="badge today">已买回</span>`; }
+    else if(dayKey(s.ts)===today){ badge=`<span class="badge today">今日先卖</span>`; }
+    else { badge=`<span class="badge ${days===1?"carry1":"carryn"}">跨日${days}天未买回</span>`; }
+    const closedQty=s.qty-s.remaining;
+    const profit=s.closes.reduce((a,c)=>a+c.profit,0);
+    return `<div class="lot ${cls} ${closed?"closed":""}">
+      <div class="t"><span class="no">S#${s.no} 先卖 ${fmt(s.price)} × ${s.qty} <span class="short-tag">倒T</span></span><span>${badge}<button class="del" data-delshort="${s.opId}">撤销</button></span></div>
+      <div class="line"><span>卖出时间</span><span class="d">${timeStr(s.ts)}</span></div>
+      <div class="line"><span>${closed?"状态":"未买回剩余"}</span><span class="d">${closed?"已全部买回":`<b>${s.remaining}</b> 股`}</span></div>
+      ${closedQty>0?`<div class="line"><span>该笔已实现盈亏</span><span class="d ${profit>0?"pos":profit<0?"neg":""}">${profit>0?"+":""}${fmt(profit)} 元</span></div>
+      <div class="sub">买回明细：${s.closes.map(c=>`${timeStr(c.ts)} 买 ${fmt(c.price)}×${c.qty}（${c.profit>0?"+":""}${fmt(c.profit)}）`).join("；")}</div>`:""}
+    </div>`;
+  });
+  $("shortList").innerHTML=shortEls.join("")||`<div class="empty">暂无倒T空头（先卖后买的记录会出现在这里）</div>`;
+
+  // 交易记录
+  const recEls=[...recs].reverse().map(r=>{
+    const isBuy=r.op.type==="buy";
+    const profit=r.matches.reduce((a,m)=>a+m.profit,0);
+    const delId=r.op.id;
+    const title=isBuy?`买入 ${fmt(r.op.price)} × ${r.op.qty}`:`卖出 ${fmt(r.op.price)} × ${r.op.qty}`;
+    let desc="";
+    if(r.matches.length) desc+=`配对：`+r.matches.map(m=>(isBuy?`倒T#S${m.no}`:`批次#${m.no}`)+`×${m.qty}（参考${fmt(m.refPrice)}，${m.profit>0?"+":""}${fmt(m.profit)}元）`).join("、");
+    if(r.newLotNo!=null) desc+=(desc?"<br>":"")+`新增待卖批次 #${r.newLotNo}`;
+    if(r.newShortNo!=null) desc+=(desc?"<br>":"")+`新增倒T待买回 S#${r.newShortNo}`;
+    if(!desc) desc="—";
+    return `<div class="rec">
+      <div class="t"><span><b style="color:${isBuy?"var(--red)":"var(--blue)"}">${isBuy?"买":"卖"}</b> ${title}</span>
+      <span class="${profit>0?"pos":profit<0?"neg":""}">${profit!==0?((profit>0?"+":"")+fmt(profit)+" 元"):""} <button class="del" data-delop="${delId}">撤销</button></span></div>
+      <div class="m">时间 ${timeStr(r.op.ts)}<br>${desc}</div>
+    </div>`;
+  });
+  $("recList").innerHTML=recEls.join("")||`<div class="empty">还没有交易记录</div>`;
+}
+
+function nowInput(){ return toLocalInput(Date.now()); }
+function readTs(id){ const v=$(id).value; return v ? new Date(v).getTime() : Date.now(); }
+
+$("doBuy").addEventListener("click", ()=>{
+  const price=parseFloat($("bPrice").value), qty=parseInt($("bQty").value);
+  if(!(price>0)) return showErr("bErr","请输入买入价");
+  if(!(qty>0)) return showErr("bErr","请输入股数");
+  state.ops.push({ id:nextId(), type:"buy", ts:readTs("bTs"), price, qty });
+  save(); render(); toast("已记录买入");
+  $("bPrice").value=""; $("bQty").value=""; $("bTs").value=nowInput(); showErr("bErr","");
+});
+$("doSell").addEventListener("click", ()=>{
+  const price=parseFloat($("sPrice").value), qty=parseInt($("sQty").value);
+  if(!(price>0)) return showErr("sErr","请输入卖出价");
+  if(!(qty>0)) return showErr("sErr","请输入股数");
+  const op={ id:nextId(), type:"sell", ts:readTs("sTs"), price, qty };
+  state.ops.push(op); save(); render();
+  const {recs}=replay(); const r=recs[recs.length-1];
+  toast(r.newShortNo!=null ? `已记录卖出，新增倒T待买回 ${qty-r.matches.reduce((a,m)=>a+m.qty,0)} 股` : "已记录卖出");
+  $("sPrice").value=""; $("sQty").value=""; $("sTs").value=nowInput(); showErr("sErr","");
+});
+
+document.addEventListener("click", e=>{
+  const el=e.target.closest("[data-dellot],[data-delshort],[data-delop]");
+  if(!el) return;
+  if(el.dataset.dellot){
+    if(!confirm("撤销该笔买入？由此产生的配对/批次会自动重算。")) return;
+    state.ops=state.ops.filter(o=>o.id!==parseInt(el.dataset.dellot));
+  } else if(el.dataset.delshort){
+    if(!confirm("撤销该笔倒T卖出？由此产生的配对/批次会自动重算。")) return;
+    state.ops=state.ops.filter(o=>o.id!==parseInt(el.dataset.delshort));
+  } else if(el.dataset.delop){
+    if(!confirm("撤销该笔记录？之后的所有配对会自动重算。")) return;
+    state.ops=state.ops.filter(o=>o.id!==parseInt(el.dataset.delop));
+  }
+  save(); render(); toast("已撤销");
+});
+
+$("btnExport").addEventListener("click", ()=>{
+  const box=$("ioBox"); box.style.display="block"; $("btnImportDo").style.display="none";
+  box.value=JSON.stringify(state);
+  box.select(); try{ document.execCommand("copy"); toast("已复制到剪贴板"); }catch(e){ toast("请手动复制"); }
+});
+$("btnImport").addEventListener("click", ()=>{
+  const box=$("ioBox"); box.style.display="block"; box.value=""; $("btnImportDo").style.display="block"; box.focus();
+});
+$("btnImportDo").addEventListener("click", ()=>{
+  try{
+    const d=JSON.parse($("ioBox").value);
+    if(!Array.isArray(d.ops)) throw 0;
+    state={ops:d.ops, seq:d.seq||d.ops.length}; save(); render(); toast("导入成功");
+  }catch(e){ toast("导入失败：数据格式不对"); }
+  $("ioBox").style.display="none"; $("btnImportDo").style.display="none";
+});
+$("btnDemo").addEventListener("click", ()=>{
+  if(state.ops.length && !confirm("载入示例会覆盖当前数据，继续？")) return;
+  const t=(day,h,m)=>{ const x=new Date(); x.setDate(x.getDate()-day); x.setHours(h,m,0,0); return x.getTime(); };
+  state={ seq:0, ops:[
+    {type:"buy",  ts:t(3,9,42), price:18.12, qty:500},
+    {type:"sell", ts:t(3,10,35), price:18.36, qty:500},
+    {type:"buy",  ts:t(2,9,38), price:18.20, qty:500},
+    {type:"sell", ts:t(2,14,50), price:18.41, qty:500},
+    {type:"buy",  ts:t(1,9,45), price:18.30, qty:500},
+    {type:"buy",  ts:t(1,10,10), price:18.18, qty:500},
+    {type:"sell", ts:t(1,13,40), price:18.35, qty:600},
+    {type:"sell", ts:t(1,14,58), price:18.50, qty:400},
+    {type:"buy",  ts:t(1,14,59), price:18.25, qty:500},
+    {type:"buy",  ts:t(1,15,00), price:18.29, qty:300},
+    {type:"sell", ts:t(0,9,35), price:18.40, qty:500},
+    {type:"buy",  ts:t(0,10,5), price:18.22, qty:700},
+    {type:"buy",  ts:t(0,10,25), price:18.10, qty:500},
+    {type:"sell", ts:t(0,14,20), price:18.32, qty:300},
+  ].map(o=>({ id:++state.seq||++state.seq, ...o })) };
+  // 确保 seq 连续
+  let seq=0; state.ops.forEach(o=>{ o.id=++seq; }); state.seq=seq;
+  save(); render(); toast("已载入示例数据（含倒T）");
+});
+$("btnClear").addEventListener("click", ()=>{
+  if(!confirm("确定清空全部记录？建议先导出备份。")) return;
+  state={ops:[],seq:0}; save(); render(); toast("已清空");
+});
+
+$("bTs").value=nowInput(); $("sTs").value=nowInput();
+render();
+</script>
+</body>
+</html>

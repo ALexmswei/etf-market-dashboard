@@ -54,7 +54,7 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir _site
-          cp index.html app.js styles.css stockeasy-mirror.js _site/
+          cp index.html app.js styles.css stockeasy-mirror.js trade-tool.html _site/
           cp -r data _site/data
           mkdir -p _site/vendor
           cp vendor/echarts.min.js _site/vendor/
