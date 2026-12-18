@@ -176,18 +176,17 @@ async function writeFile(){
 }
 async function pickFile(){
   try{
-    if(!window.showSaveFilePicker) throw new Error("当前浏览器不支持该功能，请用新版 Chrome 或 Edge 打开");
-    const [h] = await window.showSaveFilePicker({
+    if(!window.showSaveFilePicker) throw new Error("当前浏览器不支持该功能，请用新版 Chrome 或 Edge 打开，或通过本地服务器 / GitHub Pages 网址访问");
+    fileHandle = await window.showSaveFilePicker({
       suggestedName: "做T助手数据.json",
       types: [{ description: "做T助手数据", accept: { "application/json": [".json"] } }],
     });
-    fileHandle = h;
     await idbSet("fshandle", h);
     await writeFile();
     toast("数据文件已连接，之后每笔记录自动写入该文件");
   }catch(e){
     if(e && e.name === "AbortError") return;
-    toast("连接失败：" + (e.message || e));
+    toast("连接失败：" + (e.message || e) + "（若反复失败，请刷新页面后重试）");
   }
 }
 async function reauth(){
