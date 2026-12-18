@@ -314,6 +314,9 @@
     if (has("hs300_etf_shares")) renderEtfSection(root, "沪深300 ETF", s.hs300_etf_shares, noFlow, "", "沪深300", "sec-csi300");
     if (has("csi500_etf_shares")) renderEtfSection(root, "中证500 ETF", s.csi500_etf_shares, noFlow, "", "中证500", "sec-csi500");
     if (has("dividend_etf_shares")) renderEtfSection(root, "红利 ETF", s.dividend_etf_shares, noFlow, "", "红利", "sec-dividend");
+    if (has("cyb_etf_shares")) renderEtfSection(root, "创业板 ETF", s.cyb_etf_shares, noFlow, "", "创业板", "sec-cyb");
+    if (has("star_etf_shares")) renderEtfSection(root, "科创50 ETF", s.star_etf_shares, noFlow, "", "科创50", "sec-star");
+    if (has("nonf_etf_shares")) renderEtfSection(root, "有色金属 ETF", s.nonf_etf_shares, noFlow, "", "有色", "sec-nonf");
     if (has("margin_data")) renderMarginSection(root, s.margin_data, "sec-margin");
 
     // 煤炭价格
