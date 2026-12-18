@@ -582,12 +582,20 @@ def main() -> int:
     end_date = date.today()
     series = {}
     series.update(fetch_etf_shares(end_date))
+    previous = {}
+    if OUTPUT.exists():
+        try:
+            previous = json.loads(OUTPUT.read_text(encoding="utf-8")).get("series", {})
+        except Exception:  # noqa: BLE001
+            previous = {}
+
     def safe(key, builder):
         try:
             series[key] = builder()
         except Exception as error:  # noqa: BLE001
-            print(f"{key} 抓取失败，本次跳过: {error}", flush=True)
-            series[key] = []
+            fallback = previous.get(key, [])
+            print(f"{key} 抓取失败，沿用上次数据 {len(fallback)} 条: {error}", flush=True)
+            series[key] = fallback
 
     series["margin_data"] = fetch_margin()
     safe("coal_data", build_coal)
