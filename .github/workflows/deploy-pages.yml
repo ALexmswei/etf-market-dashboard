@@ -40,12 +40,13 @@ jobs:
           python scripts/fetch_etf_data.py
           python scripts/fetch_commodity_data.py
           python scripts/fetch_public_market.py
+          python scripts/fetch_consensus.py
 
       - name: Commit refreshed data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/etf-boards.json data/commodity-data.json data/market-data.json data/three-gorges-history.json
+          git add data/etf-boards.json data/commodity-data.json data/market-data.json data/three-gorges-history.json data/consensus.json
           if ! git diff --cached --quiet; then
             git commit -m "chore: refresh market data [skip ci]"
             git push
@@ -54,7 +55,7 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir _site
-          cp index.html app.js styles.css stockeasy-mirror.js trade-tool.html _site/
+          cp index.html app.js styles.css stockeasy-mirror.js consensus.js trade-tool.html _site/
           cp -r data _site/data
           mkdir -p _site/vendor
           cp vendor/echarts.min.js _site/vendor/

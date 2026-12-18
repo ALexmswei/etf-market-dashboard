@@ -30,6 +30,10 @@ const MIRROR_SECTIONS = {
 const MIRROR_IDS = new Set(Object.keys(MIRROR_SECTIONS));
 const MENU = [
   {
+    group: "估值预期",
+    items: [{ id: "consensus", label: "一致预期 PE NTM", color: "#e5484d" }],
+  },
+  {
     group: "指数 ETF",
     items: [
       { id: "csi300", label: "沪深300 ETF", color: "#cf2d1c" },
@@ -81,6 +85,7 @@ const els = {
   dashboardPage: document.querySelector("#dashboardPage"),
   commodityPage: document.querySelector("#commodityPage"),
   stockeasyPage: document.querySelector("#stockeasyPage"),
+  consensusPage: document.querySelector("#consensusPage"),
   sourcePage: document.querySelector("#sourcePage"),
   summaryCards: document.querySelector("#summaryCards"),
   chartHeading: document.querySelector("#chartHeading"),
@@ -1068,13 +1073,20 @@ function selectPage(pageId, updateUrl = true, sectionId = null) {
   els.dashboardPage.hidden = true;
   els.commodityPage.hidden = true;
   els.stockeasyPage.hidden = true;
+  els.consensusPage.hidden = true;
   els.sourcePage.hidden = true;
   els.dashboardPage.classList.remove("active");
   els.commodityPage.classList.remove("active");
   els.stockeasyPage.classList.remove("active");
+  els.consensusPage.classList.remove("active");
   els.sourcePage.classList.remove("active");
 
-  if (MIRROR_IDS.has(pageId)) {
+  if (pageId === "consensus") {
+    els.consensusPage.hidden = false;
+    els.consensusPage.classList.add("active");
+    setHeader("一致预期 · PE NTM", "东财 / 同花顺 / 卖方研报 三渠道 · 近三年百分位", "每日自动更新");
+    if (window.renderConsensus) window.renderConsensus(els.consensusPage);
+  } else if (MIRROR_IDS.has(pageId)) {
     els.stockeasyPage.hidden = false;
     els.stockeasyPage.classList.add("active");
     setHeader("市场数据看板", "公开数据 · 每个交易日自动抓取", "自动更新");
@@ -1125,7 +1137,9 @@ async function loadData({ preservePage = false } = {}) {
     return;
   }
   const requested = new URLSearchParams(window.location.search).get("page");
-  if (requested && MIRROR_IDS.has(requested)) {
+  if (requested === "consensus") {
+    selectPage("consensus", false);
+  } else if (requested && MIRROR_IDS.has(requested)) {
     selectPage(requested, false, MIRROR_SECTIONS[requested]);
   } else if (requested && (ETF_PAGE_IDS.has(requested) || state.catalog[requested])) {
     selectPage(requested, false);

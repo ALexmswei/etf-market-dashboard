@@ -1020,3 +1020,38 @@ td a:hover {
 .menu-group-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; cursor: pointer; }
 .menu-caret { font-style: normal; font-size: 11px; opacity: 0.7; }
 .menu-group-items.collapsed { display: none; }
+
+/* === 一致预期 PE NTM 看板 === */
+.cs-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin:6px 0 12px}
+.cs-head h3{margin:0;font-size:20px}
+.cs-sub{margin:4px 0 0;color:var(--dim);font-size:13px}
+.cs-actions{display:flex;align-items:center;gap:10px}
+.cs-updated{font-size:12px;color:var(--dim)}
+.cs-refresh{background:#223047;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px 12px;font-size:13px;cursor:pointer}
+.cs-chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
+.cs-chip{background:var(--card-solid);border:1px solid var(--line);color:var(--txt);border-radius:999px;padding:7px 14px;font-size:14px;cursor:pointer}
+.cs-chip.active{background:#e5484d;border-color:#e5484d;color:#fff;font-weight:700}
+.cs-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:14px}
+.cs-card{background:var(--card-solid);border:1px solid var(--line);border-top:3px solid var(--c);border-radius:12px;padding:14px}
+.cs-card-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.cs-dot{width:9px;height:9px;border-radius:50%}
+.cs-desc{color:var(--dim);font-size:12px}
+.cs-main{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.cs-pe{font-size:30px;font-weight:800}
+.cs-unit{font-size:13px;color:var(--dim);margin-left:4px;font-weight:400}
+.cs-pct{text-align:right}
+.cs-pct b{font-size:18px;display:block}
+.cs-pct span{font-size:11px;color:var(--dim)}
+.cs-bar{height:8px;background:#0b1220;border-radius:99px;margin:10px 0;overflow:hidden}
+.cs-bar i{display:block;height:100%;border-radius:99px}
+.cs-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+.cs-stats div,.cs-eps div{display:flex;flex-direction:column;gap:2px}
+.cs-stats span,.cs-eps span{font-size:11px;color:var(--dim)}
+.cs-stats b,.cs-eps b{font-size:14px}
+.cs-eps{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;border-top:1px dashed var(--line);padding-top:10px}
+.cs-org{margin-top:8px;font-size:12px;color:var(--dim)}
+.cs-overview{margin-top:14px}
+.cs-table{width:100%;border-collapse:collapse;font-size:13px}
+.cs-table th,.cs-table td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--line)}
+.cs-table th{color:var(--dim);font-weight:600}
+.cs-code{color:var(--dim);font-size:11px}
