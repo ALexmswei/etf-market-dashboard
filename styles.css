@@ -1055,3 +1055,15 @@ td a:hover {
 .cs-table th,.cs-table td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--line)}
 .cs-table th{color:var(--dim);font-weight:600}
 .cs-code{color:var(--dim);font-size:11px}
+
+/* v2: 分类 tabs / 机构明细 / 宽表 */
+.cs-cats{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.cs-cat{background:transparent;border:1px solid var(--line);color:var(--dim);border-radius:8px;padding:6px 14px;font-size:13px;cursor:pointer}
+.cs-cat.active{background:#223047;color:var(--txt);border-color:#3e8fdd;font-weight:700}
+.cs-cards{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.cs-brokers{margin:14px 0}
+.cs-brokers summary{cursor:pointer;font-size:15px;font-weight:700;padding:10px 0;color:var(--txt)}
+.cs-btable{min-width:760px}
+.cs-btable th,.cs-btable td{font-size:12px;padding:6px}
+#csTable{min-width:900px}
+#csTable .cs-sticky{position:sticky;left:0;background:var(--card-solid);text-align:left;z-index:2}

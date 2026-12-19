@@ -1,33 +1,35 @@
-/* 一致预期看板：三渠道（东财 / 同花顺 / 卖方研报）PE NTM 与近三年百分位 */
+/* 一致预期看板 v2：四类17股 · 六渠道 · 机构明细 · 近三年百分位 */
 (function () {
   "use strict";
   const CH_META = {
-    em: { name: "东方财富", desc: "一致预期口径", color: "#e5484d" },
-    ths: { name: "同花顺", desc: "盈利预测口径", color: "#3e8fdd" },
-    broker: { name: "卖方研报", desc: "近200天研报自算", color: "#f5a524" },
+    em: { name: "东方财富", desc: "F10一致预期", color: "#e5484d" },
+    ths: { name: "同花顺", desc: "机构预测均值", color: "#3e8fdd" },
+    broker200: { name: "研报·200天", desc: "近200天研报均值", color: "#f5a524" },
+    broker90: { name: "研报·90天", desc: "近90天研报均值", color: "#d89024" },
+    latest: { name: "最新研报", desc: "最近一篇券商预测", color: "#8b6fc7" },
+    emdc: { name: "东财数据中心", desc: "数据中心汇总口径", color: "#2db579" },
   };
+  const CH_ORDER = ["em", "ths", "broker200", "broker90", "latest", "emdc"];
   let data = null;
   let selected = "000933";
+  let category = "all";
   let chart = null;
 
   const $ = (sel) => document.querySelector(sel);
   const fmt = (n, d = 2) => (n == null || Number.isNaN(Number(n))) ? "--" : Number(n).toLocaleString("zh-CN", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const stocks = () => Object.entries(data.stocks);
+  const inCat = (s) => category === "all" || s.category === category;
 
   function percentileOf(series, value) {
     if (!series.length || value == null) return null;
     const vals = series.map((p) => p.v).filter((v) => v != null);
-    const below = vals.filter((v) => v <= value).length;
-    return Math.round((below / vals.length) * 100);
+    return Math.round((vals.filter((v) => v <= value).length / vals.length) * 100);
   }
   function statsOf(series) {
     const vals = series.map((p) => p.v).filter((v) => v != null);
     if (!vals.length) return null;
-    const sorted = [...vals].sort((a, b) => a - b);
-    return {
-      max: sorted[sorted.length - 1],
-      min: sorted[0],
-      med: sorted[Math.floor(sorted.length / 2)],
-    };
+    const s = [...vals].sort((a, b) => a - b);
+    return { max: s[s.length - 1], min: s[0], med: s[Math.floor(s.length / 2)] };
   }
   function barColor(pct) {
     if (pct == null) return "#8fa0b8";
@@ -37,7 +39,6 @@
     if (pct <= 80) return "#ef8b3a";
     return "#e5484d";
   }
-
   function load() {
     return fetch("./data/consensus.json?t=" + Date.now())
       .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
@@ -49,29 +50,41 @@
       <div class="cs-head">
         <div>
           <h3>一致预期 · PE NTM 跟踪</h3>
-          <p class="cs-sub">三渠道免费数据：东方财富一致预期 / 同花顺盈利预测 / 卖方研报自算 · 近三年历史与百分位</p>
+          <p class="cs-sub">六渠道免费数据 · 四大类17只股票 · 近三年历史与百分位 · 机构明细</p>
         </div>
         <div class="cs-actions">
           <span class="cs-updated" id="csUpdated"></span>
           <button class="cs-refresh" id="csRefresh">🔄 刷新数据</button>
         </div>
       </div>
+      <div class="cs-cats" id="csCats"></div>
       <div class="cs-chips" id="csChips"></div>
       <div id="csDetail"></div>
       <div class="chart-card cs-overview">
-        <div class="chart-head"><div><h3>全部股票 · PE NTM 一览</h3><p class="se-note">三渠道当前值与近三年百分位（%），百分位越低代表越便宜</p></div></div>
+        <div class="chart-head"><div><h3>全部股票 · PE NTM 一览</h3><p class="se-note">六渠道当前值与近三年百分位（%），百分位越低代表相对自身历史越便宜</p></div></div>
         <div class="table-wrap"><table class="cs-table" id="csTable"></table></div>
       </div>
-      <p class="se-note" style="padding:8px 4px">历史说明：近三年曲线以「前复权股价 ÷ 最新 NTM 一致预期 EPS」近似回算，蓝色圆点为每日真实记录（随时间积累）。NTM = 按财年剩余时间加权的 FY1/FY2 预测。数据仅供参考，不构成投资建议。</p>`;
+      <p class="se-note" style="padding:8px 4px">口径说明：NTM EPS 按财年剩余时间加权 FY1/FY2；近三年曲线以「前复权股价 ÷ 最新 NTM EPS」近似回算，蓝点为每日真实快照。数据来自免费公开渠道（东方财富、同花顺），仅供参考，不构成投资建议。</p>`;
     $("#csRefresh").addEventListener("click", () => {
       $("#csUpdated").textContent = "更新中…";
-      load().then(() => renderAll(root)).catch((e) => { $("#csUpdated").textContent = "刷新失败"; });
+      load().then(() => renderAll()).catch(() => { $("#csUpdated").textContent = "刷新失败"; });
     });
+  }
+
+  function renderCats() {
+    const cats = [{ key: "all", name: "全部" }].concat(data.categories || []);
+    $("#csCats").innerHTML = cats.map((c) => `<button class="cs-cat${c.key === category ? " active" : ""}" data-cat="${c.key}">${c.name}</button>`).join("");
+    $("#csCats").querySelectorAll(".cs-cat").forEach((b) => b.addEventListener("click", () => {
+      category = b.dataset.cat;
+      const first = stocks().find(([c, s]) => inCat(s));
+      if (first && !inCat(data.stocks[selected] || {})) selected = first[0];
+      renderCats(); renderChips(); renderDetail();
+    }));
   }
 
   function renderChips() {
     const box = $("#csChips");
-    box.innerHTML = Object.entries(data.stocks).map(([code, s]) => `
+    box.innerHTML = stocks().filter(([c, s]) => inCat(s)).map(([code, s]) => `
       <button class="cs-chip${code === selected ? " active" : ""}" data-code="${code}">${s.name}</button>`).join("");
     box.querySelectorAll(".cs-chip").forEach((b) => b.addEventListener("click", () => {
       selected = b.dataset.code;
@@ -81,7 +94,7 @@
 
   function channelCard(key, ch) {
     const meta = CH_META[key];
-    const series = (ch.series || []).concat([]);
+    const series = ch.series || [];
     const cur = ch.ntm && ch.ntm.pe;
     const pct = percentileOf(series, cur);
     const st = statsOf(series);
@@ -95,8 +108,8 @@
         </div>
         <div class="cs-bar"><i style="width:${pct == null ? 0 : pct}%;background:${barColor(pct)}"></i></div>
         <div class="cs-stats">
-          <div><span>近三年最高</span><b>${fmt(st ? st.max : null)}</b></div>
-          <div><span>近三年最低</span><b>${fmt(st ? st.min : null)}</b></div>
+          <div><span>最高</span><b>${fmt(st ? st.max : null)}</b></div>
+          <div><span>最低</span><b>${fmt(st ? st.min : null)}</b></div>
           <div><span>中位数</span><b>${fmt(st ? st.med : null)}</b></div>
         </div>
         <div class="cs-eps">
@@ -104,23 +117,35 @@
           <div><span>FY2 EPS ${fy2.year || ""}</span><b>${fmt(fy2.eps)}</b></div>
           <div><span>NTM EPS</span><b>${fmt(ch.ntm && ch.ntm.eps)}</b></div>
         </div>
-        ${ch.orgCount ? `<div class="cs-org">覆盖机构：${ch.orgCount} 家</div>` : ""}
+        <div class="cs-org">${ch.orgCount ? `样本：${ch.orgCount} ${key.startsWith("broker") || key === "latest" ? "篇研报" : "家机构"}` : ""}${ch.note ? " · " + ch.note : ""}</div>
       </div>`;
+  }
+
+  function brokerTable(s) {
+    const rows = (s.brokers || []).slice(0, 20);
+    if (!rows.length) return "";
+    return `
+      <details class="cs-brokers">
+        <summary>🏛 机构预测明细（${(s.brokers || []).length} 篇，点击展开）</summary>
+        <div class="table-wrap"><table class="cs-table cs-btable">
+          <thead><tr><th>日期</th><th>机构</th><th>分析师</th><th>评级</th><th>FY1 EPS</th><th>FY2 EPS</th><th>FY1 净利润(亿)</th></tr></thead>
+          <tbody>${rows.map((r) => `<tr>
+            <td>${r.date || ""}</td><td>${r.org || ""}</td><td>${r.researcher || ""}</td><td>${r.rating || ""}</td>
+            <td>${fmt(r.epsFy1)}</td><td>${fmt(r.epsFy2)}</td><td>${r.npFy1 != null ? fmt(r.npFy1 / 1e8) : "--"}</td>
+          </tr>`).join("")}</tbody>
+        </table></div>
+      </details>`;
   }
 
   function renderDetail() {
     const s = data.stocks[selected];
     if (!s) return;
-    const box = $("#csDetail");
-    box.innerHTML = `
-      <div class="cs-cards">
-        ${channelCard("em", s.channels.em || {})}
-        ${channelCard("ths", s.channels.ths || {})}
-        ${channelCard("broker", s.channels.broker || {})}
-      </div>
+    $("#csDetail").innerHTML = `
+      <div class="cs-cards">${CH_ORDER.filter((k) => s.channels[k]).map((k) => channelCard(k, s.channels[k])).join("")}</div>
+      ${brokerTable(s)}
       <div class="chart-card">
-        <div class="chart-head"><div><h3>${s.name} · PE NTM 近三年走势</h3><p class="se-note">三渠道对比 · 前复权股价 ÷ 最新 NTM 一致预期 EPS</p></div></div>
-        <div class="se-chart" id="csChart" style="height:360px"></div>
+        <div class="chart-head"><div><h3>${s.name} · PE NTM 近三年走势</h3><p class="se-note">六渠道对比 · 前复权股价 ÷ 最新 NTM 一致预期 EPS</p></div></div>
+        <div class="se-chart" id="csChart" style="height:380px"></div>
       </div>`;
     renderChart(s);
   }
@@ -128,74 +153,65 @@
   function renderChart(s) {
     const el = document.getElementById("csChart");
     if (!el || !window.echarts) return;
-    if (!chart) chart = window.echarts.init(el);
-    else chart.dispose(), (chart = window.echarts.init(el));
-    const channels = ["em", "ths", "broker"].filter((k) => s.channels[k] && s.channels[k].series && s.channels[k].series.length);
-    const dates = channels.length ? s.channels[channels[0]].series.map((p) => p.d) : [];
-    const series = channels.map((k) => ({
+    if (chart) chart.dispose();
+    chart = window.echarts.init(el);
+    const keys = CH_ORDER.filter((k) => s.channels[k] && s.channels[k].series && s.channels[k].series.length);
+    const dates = keys.length ? s.channels[keys[0]].series.map((p) => p.d) : [];
+    const series = keys.map((k) => ({
       name: CH_META[k].name,
       type: "line",
       showSymbol: false,
       data: s.channels[k].series.map((p) => p.v),
-      lineStyle: { width: 1.6, color: CH_META[k].color },
+      lineStyle: { width: 1.5, color: CH_META[k].color },
       itemStyle: { color: CH_META[k].color },
       connectNulls: true,
     }));
-    const snaps = s.snapshots || [];
+    const snaps = (s.snapshots || []).filter((sn) => sn.em && sn.em.peNtm != null);
     if (snaps.length) {
       series.push({
-        name: "每日真实记录",
+        name: "每日真实快照",
         type: "scatter",
-        symbolSize: 7,
-        data: snaps.map((sn) => [snaps.length ? dates.indexOf(sn.date) >= 0 ? sn.date : sn.date : sn.date, sn.em ? sn.em.peNtm : null]).filter((p) => p[1] != null),
+        symbolSize: 8,
+        data: snaps.map((sn) => [sn.date, sn.em.peNtm]),
         itemStyle: { color: "#9ecbff", borderColor: "#fff", borderWidth: 1 },
       });
     }
     chart.setOption({
       tooltip: { trigger: "axis" },
-      legend: { top: 0, textStyle: { fontSize: 12 } },
-      grid: { left: 50, right: 20, top: 34, bottom: 42 },
-      xAxis: { type: "category", data: dates, axisLabel: { fontSize: 11 } },
+      legend: { top: 0, textStyle: { fontSize: 11 }, type: "scroll" },
+      grid: { left: 48, right: 16, top: 40, bottom: 40 },
+      xAxis: { type: "category", data: dates, axisLabel: { fontSize: 10 } },
       yAxis: { type: "value", scale: true, axisLabel: { formatter: (v) => v + "x" } },
       series,
     });
   }
 
   function renderTable() {
-    const rows = Object.entries(data.stocks).map(([code, s]) => {
-      const cells = ["em", "ths", "broker"].map((k) => {
+    const rows = stocks().filter(([c, s]) => inCat(s)).map(([code, s]) => {
+      const cells = CH_ORDER.map((k) => {
         const ch = s.channels[k];
-        if (!ch || !ch.ntm) return "<td>--</td><td>--</td>";
+        if (!ch || !ch.ntm) return `<td>--</td><td>--</td>`;
         const pct = percentileOf(ch.series || [], ch.ntm.pe);
         return `<td>${fmt(ch.ntm.pe)}</td><td style="color:${barColor(pct)}">${pct == null ? "--" : pct + "%"}</td>`;
       }).join("");
-      return `<tr><td><b>${s.name}</b><br><span class="cs-code">${code}</span></td>${cells}</tr>`;
+      return `<tr><td class="cs-sticky"><b>${s.name}</b><br><span class="cs-code">${code}</span></td>${cells}</tr>`;
     }).join("");
     $("#csTable").innerHTML = `
-      <thead><tr>
-        <th rowspan="2">股票</th>
-        <th colspan="2">${CH_META.em.name}</th>
-        <th colspan="2">${CH_META.ths.name}</th>
-        <th colspan="2">${CH_META.broker.name}</th>
-      </tr>
-      <tr>
-        <th>PE NTM</th><th>百分位</th><th>PE NTM</th><th>百分位</th><th>PE NTM</th><th>百分位</th>
-      </tr></thead>
+      <thead><tr><th rowspan="2" class="cs-sticky">股票</th>${CH_ORDER.map((k) => `<th colspan="2">${CH_META[k].name}</th>`).join("")}</tr>
+      <tr>${CH_ORDER.map(() => "<th>PE</th><th>分位</th>").join("")}</tr></thead>
       <tbody>${rows}</tbody>`;
   }
 
-  function renderAll(root) {
+  function renderAll() {
     $("#csUpdated").textContent = "数据更新：" + (data.updatedAt || "--");
-    renderChips(); renderDetail(); renderTable();
+    renderCats(); renderChips(); renderDetail(); renderTable();
   }
 
   window.renderConsensus = function (root) {
     renderShell(root);
-    return load()
-      .then(() => renderAll(root))
-      .catch((e) => {
-        $("#csUpdated").textContent = "加载失败";
-        root.insertAdjacentHTML("beforeend", `<p class="se-error">一致预期数据载入失败：${e.message}</p>`);
-      });
+    return load().then(() => renderAll()).catch((e) => {
+      $("#csUpdated").textContent = "加载失败";
+      root.insertAdjacentHTML("beforeend", `<p class="se-error">一致预期数据载入失败：${e.message}</p>`);
+    });
   };
 })();

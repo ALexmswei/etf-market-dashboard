@@ -1084,7 +1084,7 @@ function selectPage(pageId, updateUrl = true, sectionId = null) {
   if (pageId === "consensus") {
     els.consensusPage.hidden = false;
     els.consensusPage.classList.add("active");
-    setHeader("一致预期 · PE NTM", "东财 / 同花顺 / 卖方研报 三渠道 · 近三年百分位", "每日自动更新");
+    setHeader("一致预期 · PE NTM", "六渠道 · 四大类17只股票 · 近三年百分位", "每日自动更新");
     if (window.renderConsensus) window.renderConsensus(els.consensusPage);
   } else if (MIRROR_IDS.has(pageId)) {
     els.stockeasyPage.hidden = false;
