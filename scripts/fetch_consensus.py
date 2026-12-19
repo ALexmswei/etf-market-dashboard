@@ -6,8 +6,8 @@
   ths      同花顺 F10 盈利预测（机构均值）
   broker200 东财研报明细 · 近200天平均
   broker90  东财研报明细 · 近90天平均
+  broker365 东财研报明细 · 近365天平均
   latest    最新一篇研报
-  emdc      东方财富数据中心预测汇总
 
 历史曲线（series）：
   逐日点对点重建（point-in-time）。每个交易日只用当日及此前已发布的券商研报预测
@@ -55,8 +55,8 @@ CATEGORIES = [
 ]
 
 # 各渠道历史重建口径：窗口天数；ths 按机构去重（同花顺口径「N家机构」），latest 取最近一篇
-HIST_WINDOWS = {"em": 183, "emdc": 183, "ths": 183, "broker200": 200, "broker90": 90}
-CHANNELS = ["em", "ths", "broker200", "broker90", "latest", "emdc"]
+HIST_WINDOWS = {"em": 183, "ths": 183, "broker90": 90, "broker200": 200, "broker365": 365}
+CHANNELS = ["em", "ths", "broker200", "broker90", "broker365", "latest"]
 
 
 def http_get(url, referer=None, timeout=25, retries=3, params=None):
@@ -65,10 +65,11 @@ def http_get(url, referer=None, timeout=25, retries=3, params=None):
         try:
             r = requests.get(url, params=params, headers={**HEADERS, **({"Referer": referer} if referer else {})}, timeout=timeout)
             r.raise_for_status()
+            time.sleep(0.25)   # 温和限速，避免被数据源限流（腾讯日K曾返回 501）
             return r
         except Exception as error:  # noqa: BLE001
             last = error
-            time.sleep(1 + attempt)
+            time.sleep(1.5 * (attempt + 1))
     raise RuntimeError(f"请求失败 {url}: {last}")
 
 
@@ -83,28 +84,58 @@ def ntm_eps(fy1, fy2, today=None):
     return round(fy1 * w + fy2 * (1 - w), 4)
 
 
-def fetch_price(code, market):
-    """前复权日K（前端展示/最新收盘用）。"""
+def _sina_kline(code, market):
+    """新浪日K（不复权收盘价）。"""
+    r = http_get("https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData",
+                 referer="https://finance.sina.com.cn/",
+                 params={"symbol": f"{market}{code}", "scale": "240", "ma": "no", "datalen": "800"})
+    arr = r.json()
+    series = [{"d": x["day"][:10], "c": float(x["close"])} for x in arr if isinstance(x, dict) and x.get("close")]
+    if not series:
+        raise RuntimeError("新浪日K为空")
+    return series
+
+
+def _em_kline(code, market):
+    """备用：东财 push2his 日K（fqt=0 不复权）。"""
+    secid = ("1." if market == "sh" else "0.") + code
+    r = http_get("https://push2his.eastmoney.com/api/qt/stock/kline/get",
+                 referer="https://quote.eastmoney.com/",
+                 params={"secid": secid, "fields1": "f1,f2,f3", "fields2": "f51,f53",
+                         "klt": "101", "fqt": "0", "beg": "20231001", "end": "20500101", "lmt": "840"})
+    data = r.json().get("data") or {}
+    series = []
+    for k in data.get("klines") or []:
+        parts = k.split(",")
+        if len(parts) >= 2:
+            series.append({"d": parts[0], "c": float(parts[1])})
+    if not series:
+        raise RuntimeError("东财日K为空")
+    return series
+
+
+def _tencent_kline(code, market):
+    """备用：腾讯日K（不复权）。"""
     r = http_get("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
-                 params={"param": f"{market}{code},day,,,760,qfq"})
+                 params={"param": f"{market}{code},day,,,800,"})
     data = r.json().get("data", {}).get(f"{market}{code}", {})
-    rows = data.get("qfqday") or data.get("day") or []
+    rows = data.get("day") or data.get("qfqday") or []
     series = [{"d": row[0], "c": float(row[2])} for row in rows if row and len(row) > 2]
     if not series:
-        raise RuntimeError("股价序列为空")
+        raise RuntimeError("腾讯日K为空")
     return series
 
 
 def fetch_price_raw(code, market):
-    """不复权日K：历史 PE 必须用「当时真实收盘价 ÷ 当时一致预期」，前复权价会因分红而下偏。"""
-    r = http_get("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
-                 params={"param": f"{market}{code},day,,,760,"})
-    data = r.json().get("data", {}).get(f"{market}{code}", {})
-    rows = data.get("day") or []
-    series = [{"d": row[0], "c": float(row[2])} for row in rows if row and len(row) > 2]
-    if not series:
-        raise RuntimeError("不复权股价为空")
-    return series
+    """不复权日K：历史 PE 必须用「当时真实收盘价 ÷ 当时一致预期」，前复权价会因分红而下偏。
+    主源新浪，失败依次回退东财、腾讯。"""
+    errors = []
+    for fn in (_sina_kline, _em_kline, _tencent_kline):
+        try:
+            return fn(code, market)
+        except Exception as error:  # noqa: BLE001
+            errors.append(f"{fn.__name__}: {error}")
+    raise RuntimeError(" | ".join(errors))
 
 
 def em_payload(code, market):
@@ -166,50 +197,37 @@ def broker_rows(payload):
     return rows
 
 
-def channel_broker(rows, days):
-    cutoff = datetime.now() - timedelta(days=days)
-    picked = [r for r in rows if r["ts"] >= cutoff and r["epsFy1"] is not None]
-    if not picked:
+def channel_broker(reports, days, today=None):
+    """研报窗口均值：用合并后的研报池（东财研报明细 + F10 明细），与历史重建同一口径。"""
+    today = today or date.today()
+    y = today.year
+    lo = (today - timedelta(days=days)).isoformat()
+    sel = [r for r in reports if lo <= r["d"] <= today.isoformat()]
+    a = [r["fy"][y] for r in sel if y in r["fy"]]
+    b = [r["fy"][y + 1] for r in sel if (y + 1) in r["fy"]]
+    if not a:
         raise RuntimeError(f"近{days}天无研报预测")
     avg = lambda xs: round(sum(xs) / len(xs), 4) if xs else None
     return {
-        "fy1": {"year": None, "eps": avg([r["epsFy1"] for r in picked]), "np": None},
-        "fy2": {"year": None, "eps": avg([r["epsFy2"] for r in picked if r["epsFy2"] is not None]), "np": None} if any(r["epsFy2"] is not None for r in picked) else None,
-        "orgCount": len(picked),
+        "fy1": {"year": y, "eps": avg(a), "np": None},
+        "fy2": {"year": y + 1, "eps": avg(b), "np": None} if b else None,
+        "orgCount": len(sel),
     }
 
 
-def channel_latest(rows):
-    picked = [r for r in rows if r["epsFy1"] is not None]
+def channel_latest(reports, today=None):
+    """最近一篇研报（合并研报池中发布日期最新、且含当年预测的一篇）。"""
+    today = today or date.today()
+    y = today.year
+    picked = [r for r in reports if r["d"] <= today.isoformat() and y in r["fy"]]
     if not picked:
         raise RuntimeError("无研报")
-    latest = picked[0]
+    r = max(picked, key=lambda x: x["d"])
     return {
-        "fy1": {"year": None, "eps": latest["epsFy1"], "np": latest["npFy1"]},
-        "fy2": {"year": None, "eps": latest["epsFy2"], "np": None} if latest["epsFy2"] is not None else None,
+        "fy1": {"year": y, "eps": round(r["fy"][y], 4), "np": None},
+        "fy2": {"year": y + 1, "eps": round(r["fy"][y + 1], 4), "np": None} if (y + 1) in r["fy"] else None,
         "orgCount": 1,
-        "note": f"{latest['org']} · {latest['date']}",
-    }
-
-
-def channel_emdc(code):
-    r = http_get(
-        "https://datacenter-web.eastmoney.com/api/data/v1/get",
-        referer="https://data.eastmoney.com/",
-        params={"reportName": "RPT_WEB_RESPREDICT", "columns": "ALL",
-                "filter": f'(SECURITY_CODE="{code}")', "pageSize": "2", "pageNumber": "1",
-                "source": "WEB", "client": "WEB"},
-    )
-    rows = (r.json().get("result") or {}).get("data") or []
-    if not rows:
-        raise RuntimeError("数据中心无数据")
-    row = rows[0]
-    if row.get("EPS2") is None:
-        raise RuntimeError("数据中心无预测EPS")
-    return {
-        "fy1": {"year": row.get("YEAR2"), "eps": row["EPS2"], "np": None},
-        "fy2": {"year": row.get("YEAR3"), "eps": row.get("EPS3"), "np": None} if row.get("EPS3") is not None else None,
-        "orgCount": row.get("RATING_ORG_NUM"),
+        "note": f"{r['org']} · {r['d']}",
     }
 
 
@@ -331,16 +349,12 @@ def main():
         for code, name, market in items:
             entry = {"name": name, "category": cat_key, "channels": {}, "price": [], "brokers": [], "snapshots": []}
             prev = previous.get(code, {})
-            try:
-                entry["price"] = fetch_price(code, market)
-            except Exception as error:  # noqa: BLE001
-                print(f"{name} 股价失败: {error}", flush=True)
-                entry["price"] = prev.get("price", [])
             price_raw = []
             try:
                 price_raw = fetch_price_raw(code, market)
             except Exception as error:  # noqa: BLE001
-                print(f"{name} 不复权股价失败: {error}", flush=True)
+                print(f"{name} 股价失败: {error}", flush=True)
+            entry["price"] = price_raw or prev.get("price", [])
             latest_close = entry["price"][-1]["c"] if entry["price"] else None
             payload = None
             try:
@@ -375,17 +389,17 @@ def main():
             builders = [
                 ("em", lambda: channel_em(payload) if payload else (_ for _ in ()).throw(RuntimeError("无EM数据"))),
                 ("ths", lambda: channel_ths(code)),
-                ("broker200", lambda: channel_broker(rows, 200)),
-                ("broker90", lambda: channel_broker(rows, 90)),
-                ("latest", lambda: channel_latest(rows)),
-                ("emdc", lambda: channel_emdc(code)),
+                ("broker200", lambda: channel_broker(reports, 200)),
+                ("broker90", lambda: channel_broker(reports, 90)),
+                ("broker365", lambda: channel_broker(reports, 365)),
+                ("latest", lambda: channel_latest(reports)),
             ]
             for key, builder in builders:
                 try:
                     ch = builder()
                     eps_ntm = ntm_eps(ch["fy1"]["eps"] if ch["fy1"] else None, ch["fy2"]["eps"] if ch["fy2"] else None)
                     ch["ntm"] = {"eps": eps_ntm, "pe": round(latest_close / eps_ntm, 2) if (eps_ntm and latest_close) else None}
-                    series = hist.get(key) or []
+                    series = hist.get(key) or ((prev.get("channels") or {}).get(key) or {}).get("series") or []
                     if series and ch["ntm"]["pe"] is not None:
                         series = [dict(p) for p in series]
                         series[-1]["v"] = ch["ntm"]["pe"]   # 最新点＝渠道当前值
@@ -408,7 +422,7 @@ def main():
         "updatedAt": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
         "categories": [{"key": k, "name": n} for k, n, _ in CATEGORIES],
         "historyStart": min(starts) if starts else None,
-        "historyMethod": "point-in-time 逐日重建：t 日仅用当日及之前已发布研报的当年+次年 EPS 预测，按渠道窗口（6个月/200天/90天/最新一篇）重算 NTM EPS，再除以当日不复权收盘价；最新点为渠道当前值。",
+        "historyMethod": "point-in-time 逐日重建：t 日仅用当日及之前已发布研报的当年+次年 EPS 预测，按渠道窗口（6个月/200天/90天/365天/最新一篇）重算 NTM EPS，再除以当日不复权收盘价；最新点为渠道当前值。",
         "stocks": stocks,
     }
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
