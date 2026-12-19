@@ -8,6 +8,12 @@
   broker90  东财研报明细 · 近90天平均
   latest    最新一篇研报
   emdc      东方财富数据中心预测汇总
+
+历史曲线（series）：
+  逐日点对点重建（point-in-time）。每个交易日只用当日及此前已发布的券商研报预测
+  （东财研报明细 + F10 盈利预测明细），按各渠道口径重算当日 NTM EPS，再除以当日
+  不复权收盘价得到当日 PE NTM。免费数据源自 2025-03 起才有「当年+次年」双年度预测，
+  此前不绘制、不做任何近似回填。最新一个点使用渠道当前值。
 输出 data/consensus.json
 """
 from __future__ import annotations
@@ -16,6 +22,7 @@ import json
 import re
 import sys
 import time
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -47,6 +54,10 @@ CATEGORIES = [
     ]),
 ]
 
+# 各渠道历史重建口径：窗口天数；ths 按机构去重（同花顺口径「N家机构」），latest 取最近一篇
+HIST_WINDOWS = {"em": 183, "emdc": 183, "ths": 183, "broker200": 200, "broker90": 90}
+CHANNELS = ["em", "ths", "broker200", "broker90", "latest", "emdc"]
+
 
 def http_get(url, referer=None, timeout=25, retries=3, params=None):
     last = None
@@ -73,6 +84,7 @@ def ntm_eps(fy1, fy2, today=None):
 
 
 def fetch_price(code, market):
+    """前复权日K（前端展示/最新收盘用）。"""
     r = http_get("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
                  params={"param": f"{market}{code},day,,,760,qfq"})
     data = r.json().get("data", {}).get(f"{market}{code}", {})
@@ -80,6 +92,18 @@ def fetch_price(code, market):
     series = [{"d": row[0], "c": float(row[2])} for row in rows if row and len(row) > 2]
     if not series:
         raise RuntimeError("股价序列为空")
+    return series
+
+
+def fetch_price_raw(code, market):
+    """不复权日K：历史 PE 必须用「当时真实收盘价 ÷ 当时一致预期」，前复权价会因分红而下偏。"""
+    r = http_get("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
+                 params={"param": f"{market}{code},day,,,760,"})
+    data = r.json().get("data", {}).get(f"{market}{code}", {})
+    rows = data.get("day") or []
+    series = [{"d": row[0], "c": float(row[2])} for row in rows if row and len(row) > 2]
+    if not series:
+        raise RuntimeError("不复权股价为空")
     return series
 
 
@@ -189,8 +213,108 @@ def channel_emdc(code):
     }
 
 
-def build_series(price, eps_ntm):
-    return [{"d": p["d"], "v": round(p["c"] / eps_ntm, 2)} for p in price] if eps_ntm else []
+# ---------- 历史逐日重建（point-in-time） ----------
+
+def report_history(code):
+    """东财研报列表：每篇研报的发布日期 + 当年/次年/第三年 EPS 预测。"""
+    rows = []
+    page = 1
+    while page <= 30:
+        params = {"industryCode": "*", "pageSize": "100", "industry": "*", "rating": "", "ratingChange": "",
+                  "beginTime": "", "endTime": "", "pageNo": str(page), "fields": "", "qType": "0", "orgCode": "",
+                  "code": code, "rcode": "", "p": "1", "pageNum": str(page), "pageNumber": str(page)}
+        j = http_get("https://reportapi.eastmoney.com/report/list", referer="https://data.eastmoney.com/", params=params).json()
+        data = j.get("data") or []
+        rows += data
+        if page >= (j.get("TotalPage") or 1) or not data:
+            break
+        page += 1
+    out = []
+    for x in rows:
+        try:
+            pub = date.fromisoformat(str(x.get("publishDate"))[:10])
+        except Exception:  # noqa: BLE001
+            continue
+        fy = {}
+        for i, key in enumerate(("predictThisYearEps", "predictNextYearEps", "predictNextTwoYearEps")):
+            v = x.get(key)
+            if v not in (None, ""):
+                try:
+                    fy[pub.year + i] = float(v)
+                except Exception:  # noqa: BLE001
+                    pass
+        if fy:
+            out.append({"d": pub.isoformat(), "org": (x.get("orgSName") or x.get("orgName") or "").strip(), "fy": fy})
+    return out
+
+
+def ycmx_history(payload):
+    """F10 盈利预测明细（近几个月逐篇，带发布日与分年度 EPS），补充研报列表最近覆盖的不足。"""
+    out = []
+    for x in (payload or {}).get("ycmx") or []:
+        try:
+            d = str(x.get("PUBLISH_DATE"))[:10]
+            date.fromisoformat(d)
+        except Exception:  # noqa: BLE001
+            continue
+        fy = {}
+        for i in range(1, 5):
+            y, mk, e = x.get(f"YEAR{i}"), x.get(f"YEAR_MARK{i}"), x.get(f"EPS{i}")
+            if y and mk == "E" and e not in (None, ""):
+                try:
+                    fy[int(y)] = float(e)
+                except Exception:  # noqa: BLE001
+                    pass
+        if fy:
+            out.append({"d": d, "org": (x.get("ORG_NAME_ABBR") or "").strip(), "fy": fy})
+    return out
+
+
+def merge_reports(primary, extra):
+    seen = {(r["d"], r["org"]) for r in primary}
+    out = list(primary)
+    for r in extra:
+        key = (r["d"], r["org"])
+        if key not in seen:
+            out.append(r)
+            seen.add(key)
+    out.sort(key=lambda r: r["d"])
+    return out
+
+
+def pit_series(price_raw, reports, win=None, dedupe_org=False, latest_only=False):
+    """逐日重建：t 日只用 publishDate <= t 的研报；无新研报时沿用上一有效 NTM EPS。
+    仅当「当年预测 + 次年预测」都存在时才计算 NTM EPS（不接受单年度近似）。"""
+    reps = sorted(reports, key=lambda r: r["d"])
+    out = []
+    last_eps = None
+    for p in price_raw:
+        t = date.fromisoformat(p["d"])
+        y = t.year
+        if latest_only:
+            pool = [r for r in reps if r["d"] <= p["d"]]
+            sel = [pool[-1]] if pool else []
+        else:
+            lo = (t - timedelta(days=win)).isoformat()
+            sel = [r for r in reps if lo <= r["d"] <= p["d"]]
+        if dedupe_org and sel:
+            latest_by_org = {}
+            for r in sel:
+                latest_by_org[r["org"]] = r
+            sel = list(latest_by_org.values())
+        a = [r["fy"][y] for r in sel if y in r["fy"]]
+        b = [r["fy"][y + 1] for r in sel if (y + 1) in r["fy"]]
+        if a and b:
+            w = max(0, (date(y, 12, 31) - t).days) / 365.0
+            last_eps = w * (sum(a) / len(a)) + (1 - w) * (sum(b) / len(b))
+        out.append({"d": p["d"], "v": round(p["c"] / last_eps, 2) if last_eps else None})
+    return out
+
+
+def build_history(price_raw, reports, channel):
+    if channel == "latest":
+        return pit_series(price_raw, reports, latest_only=True)
+    return pit_series(price_raw, reports, win=HIST_WINDOWS.get(channel, 183), dedupe_org=(channel == "ths"))
 
 
 def main():
@@ -202,6 +326,7 @@ def main():
             previous = {}
     today = date.today().isoformat()
     stocks = {}
+    starts = []
     for cat_key, cat_name, items in CATEGORIES:
         for code, name, market in items:
             entry = {"name": name, "category": cat_key, "channels": {}, "price": [], "brokers": [], "snapshots": []}
@@ -211,6 +336,11 @@ def main():
             except Exception as error:  # noqa: BLE001
                 print(f"{name} 股价失败: {error}", flush=True)
                 entry["price"] = prev.get("price", [])
+            price_raw = []
+            try:
+                price_raw = fetch_price_raw(code, market)
+            except Exception as error:  # noqa: BLE001
+                print(f"{name} 不复权股价失败: {error}", flush=True)
             latest_close = entry["price"][-1]["c"] if entry["price"] else None
             payload = None
             try:
@@ -219,6 +349,29 @@ def main():
                 print(f"{name} EM接口失败: {error}", flush=True)
             rows = broker_rows(payload) if payload else []
             entry["brokers"] = [{k: r[k] for k in ("date", "org", "researcher", "rating", "epsFy1", "epsFy2", "npFy1")} for r in rows[:40]]
+            # 研报历史 → 逐日重建各渠道 PE NTM
+            reports = []
+            try:
+                reports = report_history(code)
+                reports = merge_reports(reports, ycmx_history(payload))
+            except Exception as error:  # noqa: BLE001
+                print(f"{name} 研报历史失败: {error}", flush=True)
+            hist = {}
+            if price_raw and reports:
+                for key in CHANNELS:
+                    hist[key] = build_history(price_raw, reports, key)
+                # 所有渠道对齐到同一日期区间（各渠道均已有值的首日起）
+                first_idx = {}
+                for key in CHANNELS:
+                    idx = next((i for i, x in enumerate(hist[key]) if x["v"] is not None), None)
+                    first_idx[key] = idx
+                if all(v is not None for v in first_idx.values()):
+                    start = max(first_idx.values())
+                    for key in CHANNELS:
+                        hist[key] = hist[key][start:]
+                    starts.append(hist["em"][0]["d"])
+                else:
+                    hist = {}
             builders = [
                 ("em", lambda: channel_em(payload) if payload else (_ for _ in ()).throw(RuntimeError("无EM数据"))),
                 ("ths", lambda: channel_ths(code)),
@@ -232,7 +385,11 @@ def main():
                     ch = builder()
                     eps_ntm = ntm_eps(ch["fy1"]["eps"] if ch["fy1"] else None, ch["fy2"]["eps"] if ch["fy2"] else None)
                     ch["ntm"] = {"eps": eps_ntm, "pe": round(latest_close / eps_ntm, 2) if (eps_ntm and latest_close) else None}
-                    ch["series"] = build_series(entry["price"], eps_ntm)
+                    series = hist.get(key) or []
+                    if series and ch["ntm"]["pe"] is not None:
+                        series = [dict(p) for p in series]
+                        series[-1]["v"] = ch["ntm"]["pe"]   # 最新点＝渠道当前值
+                    ch["series"] = series
                     entry["channels"][key] = ch
                 except Exception as error:  # noqa: BLE001
                     print(f"{name} {key} 失败: {error}", flush=True)
@@ -245,15 +402,18 @@ def main():
             old = [s for s in (prev.get("snapshots") or []) if s.get("date") != today]
             entry["snapshots"] = (old + [snap])[-1100:]
             stocks[code] = entry
-            print(f"{name}: " + " ".join(f"{k}={v.get('ntm', {}).get('pe')}" for k, v in entry["channels"].items()), flush=True)
+            n_series = len(entry["channels"].get("em", {}).get("series") or [])
+            print(f"{name}: " + " ".join(f"{k}={v.get('ntm', {}).get('pe')}" for k, v in entry["channels"].items()) + f" | 历史{n_series}日", flush=True)
     payload = {
         "updatedAt": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
         "categories": [{"key": k, "name": n} for k, n, _ in CATEGORIES],
+        "historyStart": min(starts) if starts else None,
+        "historyMethod": "point-in-time 逐日重建：t 日仅用当日及之前已发布研报的当年+次年 EPS 预测，按渠道窗口（6个月/200天/90天/最新一篇）重算 NTM EPS，再除以当日不复权收盘价；最新点为渠道当前值。",
         "stocks": stocks,
     }
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"已写入 {OUTPUT.name}，共 {len(stocks)} 只")
+    print(f"已写入 {OUTPUT.name}，共 {len(stocks)} 只，历史起点 {payload['historyStart']}")
     return 0
 
 
