@@ -6,10 +6,10 @@
     ths: { name: "同花顺", desc: "机构预测均值", color: "#3e8fdd" },
     broker200: { name: "研报·200天", desc: "近200天研报均值", color: "#f5a524" },
     broker90: { name: "研报·90天", desc: "近90天研报均值", color: "#d89024" },
+    broker365: { name: "研报·1年", desc: "近365天研报均值", color: "#12a594" },
     latest: { name: "最新研报", desc: "最近一篇券商预测", color: "#8b6fc7" },
-    emdc: { name: "东财数据中心", desc: "数据中心汇总口径", color: "#2db579" },
   };
-  const CH_ORDER = ["em", "ths", "broker200", "broker90", "latest", "emdc"];
+  const CH_ORDER = ["em", "ths", "broker200", "broker90", "broker365", "latest"];
   let data = null;
   let selected = "000933";
   let category = "all";
@@ -64,7 +64,7 @@
         <div class="chart-head"><div><h3>全部股票 · PE NTM 一览</h3><p class="se-note">六渠道当前值与历史百分位（%）<span id="csRange"></span>，百分位越低代表相对自身历史越便宜</p></div></div>
         <div class="table-wrap"><table class="cs-table" id="csTable"></table></div>
       </div>
-      <p class="se-note" style="padding:8px 4px">口径说明：NTM EPS 按财年剩余时间加权 FY1/FY2。历史曲线为<b>逐日点对点重建</b>——每个交易日只用当日及此前已发布的券商研报预测（东财研报明细），按各渠道口径（近6个月 / 近200天 / 近90天滚动均值、最新一篇）重算当日 NTM EPS，再除以当日不复权收盘价得到当日 PE NTM；不再用「最新 NTM EPS」回算历史。免费源的次年预测最早到 2025 年 3 月，故曲线自 <span id="csStart">2025-03</span> 起（各股起点略异），随时间推移自动延长；蓝点为每日真实快照；em 与 emdc 同源。数据来自免费公开渠道（东方财富、同花顺），仅供参考，不构成投资建议。</p>`;
+      <p class="se-note" style="padding:8px 4px">口径说明：NTM EPS 按财年剩余时间加权 FY1/FY2。历史曲线为<b>逐日点对点重建</b>——每个交易日只用当日及此前已发布的券商研报预测（东财研报明细），按各渠道口径（东财/同花顺一致预期为近6个月口径，其中同花顺按机构去重；研报系列为近90天 / 近200天 / 近365天滚动均值及最新一篇）重算当日 NTM EPS，再除以当日不复权收盘价得到当日 PE NTM；不再用「最新 NTM EPS」回算历史。免费源的次年预测最早到 2025 年 3 月，故曲线自 <span id="csStart">2025-03</span> 起（各股起点略异），随时间推移自动延长；蓝点为每日真实快照；研报系列三个窗口同源（东财研报明细），差异来自统计窗口长短。数据来自免费公开渠道（东方财富、同花顺），仅供参考，不构成投资建议。</p>`;
     $("#csRefresh").addEventListener("click", () => {
       $("#csUpdated").textContent = "更新中…";
       load().then(() => renderAll()).catch(() => { $("#csUpdated").textContent = "刷新失败"; });
