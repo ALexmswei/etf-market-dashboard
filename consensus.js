@@ -1,4 +1,4 @@
-/* 一致预期看板 v2：四类17股 · 六渠道 · 机构明细 · 近三年百分位 */
+/* 一致预期看板 v3：四类17股 · 六渠道 · 机构明细 · 逐日点对点重建的历史与百分位 */
 (function () {
   "use strict";
   const CH_META = {
@@ -50,7 +50,7 @@
       <div class="cs-head">
         <div>
           <h3>一致预期 · PE NTM 跟踪</h3>
-          <p class="cs-sub">六渠道免费数据 · 四大类17只股票 · 近三年历史与百分位 · 机构明细</p>
+          <p class="cs-sub">六渠道免费数据 · 四大类17只股票 · 逐日重建历史与百分位 · 机构明细</p>
         </div>
         <div class="cs-actions">
           <span class="cs-updated" id="csUpdated"></span>
@@ -61,10 +61,10 @@
       <div class="cs-chips" id="csChips"></div>
       <div id="csDetail"></div>
       <div class="chart-card cs-overview">
-        <div class="chart-head"><div><h3>全部股票 · PE NTM 一览</h3><p class="se-note">六渠道当前值与近三年百分位（%），百分位越低代表相对自身历史越便宜</p></div></div>
+        <div class="chart-head"><div><h3>全部股票 · PE NTM 一览</h3><p class="se-note">六渠道当前值与历史百分位（%）<span id="csRange"></span>，百分位越低代表相对自身历史越便宜</p></div></div>
         <div class="table-wrap"><table class="cs-table" id="csTable"></table></div>
       </div>
-      <p class="se-note" style="padding:8px 4px">口径说明：NTM EPS 按财年剩余时间加权 FY1/FY2；近三年曲线以「前复权股价 ÷ 最新 NTM EPS」近似回算，蓝点为每日真实快照。数据来自免费公开渠道（东方财富、同花顺），仅供参考，不构成投资建议。</p>`;
+      <p class="se-note" style="padding:8px 4px">口径说明：NTM EPS 按财年剩余时间加权 FY1/FY2。历史曲线为<b>逐日点对点重建</b>——每个交易日只用当日及此前已发布的券商研报预测（东财研报明细），按各渠道口径（近6个月 / 近200天 / 近90天滚动均值、最新一篇）重算当日 NTM EPS，再除以当日不复权收盘价得到当日 PE NTM；不再用「最新 NTM EPS」回算历史。免费源的次年预测最早到 2025 年 3 月，故曲线自 <span id="csStart">2025-03</span> 起（各股起点略异），随时间推移自动延长；蓝点为每日真实快照；em 与 emdc 同源。数据来自免费公开渠道（东方财富、同花顺），仅供参考，不构成投资建议。</p>`;
     $("#csRefresh").addEventListener("click", () => {
       $("#csUpdated").textContent = "更新中…";
       load().then(() => renderAll()).catch(() => { $("#csUpdated").textContent = "刷新失败"; });
@@ -104,7 +104,7 @@
         <div class="cs-card-head"><span class="cs-dot" style="background:${meta.color}"></span><b>${meta.name}</b><span class="cs-desc">${meta.desc}</span></div>
         <div class="cs-main">
           <div class="cs-pe">${fmt(cur)}<span class="cs-unit">倍</span></div>
-          <div class="cs-pct"><b style="color:${barColor(pct)}">${pct == null ? "--" : pct + "%"}</b><span>近三年百分位</span></div>
+          <div class="cs-pct"><b style="color:${barColor(pct)}">${pct == null ? "--" : pct + "%"}</b><span>历史百分位</span></div>
         </div>
         <div class="cs-bar"><i style="width:${pct == null ? 0 : pct}%;background:${barColor(pct)}"></i></div>
         <div class="cs-stats">
@@ -144,7 +144,7 @@
       <div class="cs-cards">${CH_ORDER.filter((k) => s.channels[k]).map((k) => channelCard(k, s.channels[k])).join("")}</div>
       ${brokerTable(s)}
       <div class="chart-card">
-        <div class="chart-head"><div><h3>${s.name} · PE NTM 近三年走势</h3><p class="se-note">六渠道对比 · 前复权股价 ÷ 最新 NTM 一致预期 EPS</p></div></div>
+        <div class="chart-head"><div><h3>${s.name} · PE NTM 历史走势（逐日点对点重建）</h3><p class="se-note">六渠道对比 · 当日收盘价 ÷ 当日已发布研报一致预期 NTM EPS · 蓝点为每日真实快照</p></div></div>
         <div class="se-chart" id="csChart" style="height:380px"></div>
       </div>`;
     renderChart(s);
@@ -204,6 +204,11 @@
 
   function renderAll() {
     $("#csUpdated").textContent = "数据更新：" + (data.updatedAt || "--");
+    const hs = (data.historyStart || "").slice(0, 7);
+    const rangeEl = document.getElementById("csRange");
+    if (rangeEl) rangeEl.textContent = hs ? `，区间自 ${hs} 起逐日重建` : "";
+    const startEl = document.getElementById("csStart");
+    if (startEl && hs) startEl.textContent = hs;
     renderCats(); renderChips(); renderDetail(); renderTable();
   }
 
