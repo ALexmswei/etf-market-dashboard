@@ -37,7 +37,7 @@
   function ensureData() {
     if (STATE.data) return Promise.resolve(STATE.data);
     if (!STATE.loading) {
-      STATE.loading = fetch("./data/market-data.json")
+      STATE.loading = fetch("./data/market-data.json", { cache: "no-store" })
         .then((r) => {
           if (!r.ok) throw new Error("HTTP " + r.status);
           return r.json();

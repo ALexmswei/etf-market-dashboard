@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fetch_commodity_data as commodity  # noqa: E402
 import fetch_etf_data as etf  # noqa: E402  # 复用深交所接口
+import netutil  # noqa: E402
 
 OUTPUT = ROOT / "data" / "market-data.json"
 SSE_URL = "https://query.sse.com.cn/commonQuery.do"
@@ -124,13 +125,13 @@ def weekdays(start: date, end: date):
 
 def request_json(session: requests.Session, url: str, params: dict, referer: str):
     last_error = None
-    for attempt in range(3):
+    for attempt in range(4):
         try:
             response = session.get(
                 url,
                 params=params,
                 headers={**HEADERS, "Referer": referer},
-                timeout=30,
+                timeout=(10, 30),
             )
             response.raise_for_status()
             text = response.text
@@ -139,11 +140,11 @@ def request_json(session: requests.Session, url: str, params: dict, referer: str
             return json.loads(text)
         except Exception as error:  # noqa: BLE001
             last_error = error
-            time.sleep(0.5 + attempt)
+            time.sleep(0.8 * (attempt + 1))
     raise RuntimeError(f"请求失败 {url}: {last_error}")
 
 
-def fetch_etf_shares(end_date: date) -> dict:
+def fetch_etf_shares(end_date: date, previous: dict | None = None) -> dict:
     """上交所基金按日抓取（一次请求覆盖全部上交所代码）；深交所基金按基金抓取。"""
     sse_codes = {
         code
@@ -152,24 +153,38 @@ def fetch_etf_shares(end_date: date) -> dict:
         if exchange == "SSE"
     }
     records: dict[tuple[str, str], float] = {}
+    # 先用上次结果打底：某个代码/日期本次抓取失败时，自然沿用旧值而不是丢数据
+    for rows in (previous or {}).values():
+        for row in rows or []:
+            try:
+                day_str = str(row["日期"])[:10]
+                code = str(row["基金代码"]).zfill(6)
+                value = float(row["总份额(万份)"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            records[(day_str, code)] = value
     session = requests.Session()
     for day in weekdays(START_DATE, end_date):
-        payload = request_json(
-            session,
-            SSE_URL,
-            {
-                "jsonCallBack": "jsonpCallback",
-                "isPagination": "true",
-                "pageHelp.pageSize": 2000,
-                "pageHelp.pageNo": 1,
-                "pageHelp.beginPage": 1,
-                "pageHelp.cacheSize": 1,
-                "pageHelp.endPage": 1,
-                "sqlId": SSE_SQL_ID,
-                "STAT_DATE": day.isoformat(),
-            },
-            SSE_REFERER,
-        )
+        try:
+            payload = request_json(
+                session,
+                SSE_URL,
+                {
+                    "jsonCallBack": "jsonpCallback",
+                    "isPagination": "true",
+                    "pageHelp.pageSize": 2000,
+                    "pageHelp.pageNo": 1,
+                    "pageHelp.beginPage": 1,
+                    "pageHelp.cacheSize": 1,
+                    "pageHelp.endPage": 1,
+                    "sqlId": SSE_SQL_ID,
+                    "STAT_DATE": day.isoformat(),
+                },
+                SSE_REFERER,
+            )
+        except Exception as error:  # noqa: BLE001
+            print(f"SSE {day} 抓取失败，保留旧数据: {error}", flush=True)
+            continue
         data_rows = payload.get("pageHelp", {}).get("data", []) or []
         day_values = {}
         for row in data_rows:
@@ -189,6 +204,7 @@ def fetch_etf_shares(end_date: date) -> dict:
         if exchange == "SZSE"
     ]
     # 深交所接口限制单次查询跨度且有频率限制：30 天窗口 + 重试 + 间隔
+    szse_deadline = time.time() + 10 * 60
     chunk_days = 30
     chunks = []
     cursor = START_DATE
@@ -200,8 +216,11 @@ def fetch_etf_shares(end_date: date) -> dict:
         for round_no in range(2):
             if round_no:
                 print(f"SZSE {code}: 整体重试第{round_no}轮", flush=True)
-                time.sleep(15)
+                time.sleep(10)
             for chunk_start, chunk_end in chunks:
+                if time.time() > szse_deadline:
+                    print(f"SZSE {code}: 超过时间预算，跳过剩余分片", flush=True)
+                    return values
                 chunk_values = None
                 for attempt in range(4):
                     try:
@@ -215,7 +234,7 @@ def fetch_etf_shares(end_date: date) -> dict:
                             f"第{attempt + 1}次失败: {error}",
                             flush=True,
                         )
-                        time.sleep(1.5 + attempt)
+                        time.sleep(1.2 + attempt)
                 if chunk_values:
                     values.update(chunk_values)
                 time.sleep(0.4)
@@ -224,6 +243,9 @@ def fetch_etf_shares(end_date: date) -> dict:
         return values
 
     for code in szse_codes:
+        if time.time() > szse_deadline:
+            print(f"SZSE {code}: 超过时间预算，保留上次数据", flush=True)
+            break
         values = fetch_szse_fund(code)
         for day_str, value_yi in values.items():
             records[(day_str, code)] = round(value_yi * 10000, 4)  # 亿份 -> 万份
@@ -579,9 +601,9 @@ def fetch_three_gorges_level() -> list:
 
 
 def main() -> int:
+    netutil.prefer_ipv4()
     end_date = date.today()
     series = {}
-    series.update(fetch_etf_shares(end_date))
     previous = {}
     if OUTPUT.exists():
         try:
@@ -597,7 +619,14 @@ def main() -> int:
             print(f"{key} 抓取失败，沿用上次数据 {len(fallback)} 条: {error}", flush=True)
             series[key] = fallback
 
-    series["margin_data"] = fetch_margin()
+    try:
+        series.update(fetch_etf_shares(end_date, previous))
+    except Exception as error:  # noqa: BLE001
+        print(f"ETF 份额抓取失败，沿用上次数据: {error}", flush=True)
+        for key in ETF_BOARDS:
+            series[key] = previous.get(key, [])
+
+    safe("margin_data", fetch_margin)
     safe("coal_data", build_coal)
     safe("aluminum", build_aluminum)
     safe("copper", build_copper)

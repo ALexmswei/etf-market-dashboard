@@ -29,6 +29,8 @@ from pathlib import Path
 import requests
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import netutil  # noqa: E402
 OUTPUT = ROOT / "data" / "consensus.json"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/136.0 Safari/537.36",
@@ -336,6 +338,7 @@ def build_history(price_raw, reports, channel):
 
 
 def main():
+    netutil.prefer_ipv4()
     previous = {}
     if OUTPUT.exists():
         try:

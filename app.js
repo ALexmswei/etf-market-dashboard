@@ -1121,9 +1121,9 @@ function selectPage(pageId, updateUrl = true, sectionId = null) {
 
 async function loadData({ preservePage = false } = {}) {
   const [boardResponse, catalogResponse, commodityResponse] = await Promise.all([
-    fetch("./data/etf-boards.json"),
-    fetch("./data/data-sources.json"),
-    fetch("./data/commodity-data.json"),
+    fetch("./data/etf-boards.json", { cache: "no-store" }),
+    fetch("./data/data-sources.json", { cache: "no-store" }),
+    fetch("./data/commodity-data.json", { cache: "no-store" }),
   ]);
   if (!boardResponse.ok || !catalogResponse.ok || !commodityResponse.ok) {
     throw new Error("数据文件载入失败");
@@ -1148,9 +1148,27 @@ async function loadData({ preservePage = false } = {}) {
   }
 }
 
+function parseShanghaiTime(text) {
+  if (!text) return null;
+  const match = String(text).trim().match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!match) return null;
+  const parsed = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:00+08:00`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 async function autoRefreshData() {
   if (!["127.0.0.1", "localhost"].includes(window.location.hostname)) {
-    setUpdateStatus("公网版按计划自动更新", "");
+    // 公网版没有后端接口，用数据文件里的抓取时间展示真实的更新状态；
+    // 超过约 3 天没有刷新（工作日一般每天都会跑）就提示自动更新可能延迟。
+    const updatedAt = state.data?.meta?.updatedAt;
+    const updatedDate = parseShanghaiTime(updatedAt);
+    if (updatedDate) {
+      const hours = (Date.now() - updatedDate.getTime()) / 36e5;
+      const label = `更新于 ${String(updatedAt).slice(5, 16)}`;
+      setUpdateStatus(hours > 68 ? `${label} · 自动更新可能延迟` : label, hours > 68 ? "error" : "updated");
+    } else {
+      setUpdateStatus("公网版按计划自动更新", "");
+    }
     return;
   }
   setUpdateStatus("正在检查最新数据…", "updating");

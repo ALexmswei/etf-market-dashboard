@@ -3,11 +3,15 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import re
+import sys
 import time
 from datetime import date, datetime
 from pathlib import Path
 
 import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import netutil  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -324,10 +328,29 @@ def fetch_smm_history():
 
 
 def main():
+    netutil.prefer_ipv4()
+    previous = {}
+    if OUTPUT.exists():
+        try:
+            previous = json.loads(OUTPUT.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            previous = {}
+    coal = previous.get("coal")
+    try:
+        coal = fetch_cctd_history()
+    except Exception as error:  # noqa: BLE001
+        print(f"煤炭抓取失败，沿用上次数据: {error}", flush=True)
+    alumina = previous.get("alumina")
+    try:
+        alumina = fetch_smm_history()
+    except Exception as error:  # noqa: BLE001
+        print(f"铝价抓取失败，沿用上次数据: {error}", flush=True)
+    if not coal and not alumina:
+        raise RuntimeError("煤炭与铝价均无可用数据")
     payload = {
         "generatedAt": datetime.now().isoformat(timespec="seconds"),
-        "coal": fetch_cctd_history(),
-        "alumina": fetch_smm_history(),
+        "coal": coal,
+        "alumina": alumina,
     }
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(
@@ -335,8 +358,8 @@ def main():
         encoding="utf-8",
     )
     print(
-        f"已写入 {OUTPUT}: 煤炭 {len(payload['coal']['observations'])} 条，"
-        f"铝价 {len(payload['alumina']['observations'])} 条"
+        f"已写入 {OUTPUT}: 煤炭 {len((coal or {}).get('observations', []))} 条，"
+        f"铝价 {len((alumina or {}).get('observations', []))} 条"
     )
 
 

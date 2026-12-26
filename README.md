@@ -61,8 +61,13 @@ python .\scripts\publish_github.py
 `etf-market-dashboard` 仓库、上传页面、开启 GitHub Pages，并输出类似
 `https://<用户名>.github.io/etf-market-dashboard/` 的固定网址。
 
-仓库内的 GitHub Actions 会在每个工作日 21:35（北京时间）更新数据并重新部署；
-如果交易所数据发布较晚，还会在次日 08:10 再补跑一次。
+仓库内的 GitHub Actions 会在每个交易日自动刷新数据并重新部署，北京时间定时点为
+21:35、次日 01:35、08:10、12:10 四个兜底时点（GitHub 定时任务在高峰期可能延迟
+数小时）。四个抓取脚本独立执行：单个数据源失败时保留上次数据，其它数据照常提交
+与部署；如有脚本失败，workflow 末尾的 report job 会标红提醒。
+
+抓取脚本内置 IPv4 优先解析与 DoH 补查（`scripts/netutil.py`），避免 GitHub
+托管运行器无 IPv6 路由时访问深交所等站点报 `Network is unreachable`。
 
 ## 市场数据看板（自有公开数据）
 
@@ -76,5 +81,5 @@ python .\scripts\publish_github.py
 - 电解铜 / 碳酸锂：上期所 / 广期所主力连续合约日线（新浪财经行情）
 
 输出 data/market-data.json，前端默认落地页按年华数据看板的版式渲染。
-GitHub Actions 每个交易日 21:35 自动刷新，次日 08:10 补跑。
+GitHub Actions 每个交易日盘后自动刷新（21:35 / 01:35 / 08:10 / 12:10 四个兜底时点）。
 

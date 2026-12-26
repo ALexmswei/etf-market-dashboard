@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import netutil  # noqa: E402
 
 
 START_DATE = date(2026, 5, 22)
@@ -92,13 +96,13 @@ def weekdays(start: date, end: date):
 
 def request_json(session: requests.Session, url: str, params: dict, referer: str):
     last_error = None
-    for attempt in range(3):
+    for attempt in range(4):
         try:
             response = session.get(
                 url,
                 params=params,
                 headers={**HEADERS, "Referer": referer},
-                timeout=30,
+                timeout=(10, 30),
             )
             response.raise_for_status()
             text = response.text
@@ -107,7 +111,7 @@ def request_json(session: requests.Session, url: str, params: dict, referer: str
             return json.loads(text)
         except Exception as error:  # noqa: BLE001
             last_error = error
-            time.sleep(0.5 + attempt)
+            time.sleep(0.8 * (attempt + 1))
     raise RuntimeError(f"请求失败 {url}: {last_error}")
 
 
@@ -226,6 +230,7 @@ def build_board(
 
 
 def main():
+    netutil.prefer_ipv4()
     session = requests.Session()
     sh_codes = {
         code
@@ -256,18 +261,35 @@ def main():
         latest = date.fromisoformat(existing["meta"]["latestDate"])
         refresh_start = max(START_DATE, latest - timedelta(days=14))
     days = list(weekdays(refresh_start, END_DATE))
+    sse_failures = 0
     for index, day in enumerate(days, start=1):
-        values = fetch_sse_day(session, day, sh_codes)
+        try:
+            values = fetch_sse_day(session, day, sh_codes)
+        except Exception as error:  # noqa: BLE001
+            sse_failures += 1
+            print(f"上交所 {day} 抓取失败，保留旧数据: {error}", flush=True)
+            values = {}
         for code, value in values.items():
             records[(day.isoformat(), code)] = value
         if index % 20 == 0 or index == len(days):
             print(f"上交所 {index}/{len(days)}", flush=True)
+    if sse_failures:
+        print(f"上交所共 {sse_failures}/{len(days)} 天抓取失败", flush=True)
 
+    # 深交所接口在 GitHub Actions 运行器上偶发不可达：单只基金失败只跳过该只，
+    # 沿用上一次已有数据，且整体设置时间预算，避免拖死整个工作流。
+    szse_deadline = time.time() + 15 * 60
     for code in sorted(sz_codes):
-        values = fetch_szse_code(session, code, refresh_start, END_DATE)
-        for day, value in values.items():
-            records[(day, code)] = value
-        print(f"深交所 {code} {len(values)} 个观测", flush=True)
+        if time.time() > szse_deadline:
+            print(f"深交所抓取超过时间预算，跳过剩余代码（{code} 起），保留旧数据", flush=True)
+            break
+        try:
+            values = fetch_szse_code(session, code, refresh_start, END_DATE)
+            for day, value in values.items():
+                records[(day, code)] = value
+            print(f"深交所 {code} {len(values)} 个观测", flush=True)
+        except Exception as error:  # noqa: BLE001
+            print(f"深交所 {code} 抓取失败，保留上次数据: {error}", flush=True)
 
     boards = {
         board_id: build_board(board_id, config, records, END_DATE)
@@ -283,6 +305,9 @@ def main():
         "meta": {
             "startDate": actual_start,
             "latestDate": actual_latest,
+            "updatedAt": datetime.now(timezone(timedelta(hours=8))).strftime(
+                "%Y-%m-%d %H:%M"
+            ),
             "unit": "亿份",
             "source": "上海证券交易所、深圳证券交易所公开基金规模接口",
         },

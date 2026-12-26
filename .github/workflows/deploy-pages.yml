@@ -4,11 +4,18 @@ on:
   push:
     branches: [main]
   schedule:
-    # Exchange fund-share data is often published later in the evening.
+    # 北京时间。GitHub 定时任务在高峰期经常被延迟数小时，因此多设几个时间点互为兜底。
+    # 交易日晚上：等交易所披露当日基金份额后刷新
     - cron: "35 21 * * 1-5"
       timezone: "Asia/Shanghai"
-    # Catch up on the previous trading day if the evening source was late.
+    # 凌晨兜底：晚间场被延迟或个别数据源失败时，早间补齐
+    - cron: "35 1 * * 2-6"
+      timezone: "Asia/Shanghai"
+    # 早间兜底：前一晚数据源发布较晚时补跑
     - cron: "10 8 * * 2-6"
+      timezone: "Asia/Shanghai"
+    # 午间兜底
+    - cron: "10 12 * * 1-5"
       timezone: "Asia/Shanghai"
   workflow_dispatch:
 
@@ -19,11 +26,14 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      refresh_failed: ${{ steps.summary.outputs.failed }}
     steps:
       - uses: actions/checkout@v4
 
@@ -34,13 +44,56 @@ jobs:
       - name: Install collector dependencies
         run: python -m pip install requests openpyxl PyMuPDF
 
-      - name: Refresh market data
+      # 四个抓取脚本各自独立执行：任何一个失败都不会阻断其它数据源，
+      # 脚本内部也会在单个数据源失败时沿用上一次的数据。
+      - name: Refresh ETF boards
+        id: etf
         continue-on-error: true
+        run: python scripts/fetch_etf_data.py
+
+      - name: Refresh commodity data
+        id: commodity
+        continue-on-error: true
+        run: python scripts/fetch_commodity_data.py
+
+      - name: Refresh public market data
+        id: public
+        continue-on-error: true
+        run: python scripts/fetch_public_market.py
+
+      - name: Refresh consensus data
+        id: consensus
+        continue-on-error: true
+        run: python scripts/fetch_consensus.py
+
+      - name: Summarize data refresh
+        id: summary
+        if: always()
         run: |
-          python scripts/fetch_etf_data.py
-          python scripts/fetch_commodity_data.py
-          python scripts/fetch_public_market.py
-          python scripts/fetch_consensus.py
+          failed=""
+          for item in "etf:${{ steps.etf.outcome }}" "commodity:${{ steps.commodity.outcome }}" "public:${{ steps.public.outcome }}" "consensus:${{ steps.consensus.outcome }}"; do
+            name="${item%%:*}"
+            result="${item##*:}"
+            if [ "$result" != "success" ]; then
+              failed="$failed $name"
+            fi
+          done
+          failed="$(echo "$failed" | xargs)"
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          {
+            echo "## 数据刷新结果"
+            echo "| 脚本 | 结果 |"
+            echo "| --- | --- |"
+            echo "| fetch_etf_data.py | ${{ steps.etf.outcome }} |"
+            echo "| fetch_commodity_data.py | ${{ steps.commodity.outcome }} |"
+            echo "| fetch_public_market.py | ${{ steps.public.outcome }} |"
+            echo "| fetch_consensus.py | ${{ steps.consensus.outcome }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$failed" ]; then
+            echo "::warning::以下抓取脚本失败：$failed。其余数据仍会提交并部署，页面将展示可用数据。"
+          else
+            echo "全部抓取脚本执行成功"
+          fi
 
       - name: Commit refreshed data
         run: |
@@ -76,3 +129,25 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # 即使部分抓取脚本失败，也先保证页面能部署最新可用数据；
+  # 这个收尾 job 负责把整个 workflow 标成失败，避免“静默成功”无人察觉。
+  report:
+    runs-on: ubuntu-latest
+    needs: [build, deploy]
+    if: always()
+    steps:
+      - name: Report overall status
+        run: |
+          failed="${{ needs.build.outputs.refresh_failed }}"
+          build="${{ needs.build.result }}"
+          deploy="${{ needs.deploy.result }}"
+          if [ "$build" != "success" ] || [ "$deploy" != "success" ]; then
+            echo "构建或部署失败：build=$build deploy=$deploy"
+            exit 1
+          fi
+          if [ -n "$failed" ]; then
+            echo "以下数据抓取脚本失败：$failed"
+            exit 1
+          fi
+          echo "数据刷新与部署全部成功"
