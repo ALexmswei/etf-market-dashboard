@@ -163,8 +163,18 @@ def fetch_etf_shares(end_date: date, previous: dict | None = None) -> dict:
             except (KeyError, TypeError, ValueError):
                 continue
             records[(day_str, code)] = value
+    # 已有历史时只回补最近 14 天：既避免每次重抓整年（GitHub 运行器上很慢），
+    # 也大幅减少深交所接口的请求数，降低被限流/拒绝连接的概率。
+    latest_existing = max(
+        (date.fromisoformat(day_str) for day_str, _code in records), default=None
+    )
+    refresh_start = (
+        max(START_DATE, latest_existing - timedelta(days=14))
+        if latest_existing
+        else START_DATE
+    )
     session = requests.Session()
-    for day in weekdays(START_DATE, end_date):
+    for day in weekdays(refresh_start, end_date):
         try:
             payload = request_json(
                 session,
@@ -207,7 +217,7 @@ def fetch_etf_shares(end_date: date, previous: dict | None = None) -> dict:
     szse_deadline = time.time() + 10 * 60
     chunk_days = 30
     chunks = []
-    cursor = START_DATE
+    cursor = refresh_start
     while cursor <= end_date:
         chunks.append((cursor, min(cursor + timedelta(days=chunk_days - 1), end_date)))
         cursor = cursor + timedelta(days=chunk_days)
