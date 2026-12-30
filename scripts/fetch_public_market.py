@@ -5,6 +5,7 @@
   - ETF 份额：上交所基金规模接口（沪深300/中证500/红利 ETF，均为上交所基金）
   - 融资融券：东方财富数据中心公开汇总（沪深交易所披露数据）
   - 煤炭价格：CCTD 中国煤炭市场网（复用 fetch_commodity_data.py）
+  - 喷吹煤竞拍成交价：中国太原煤炭交易中心「市场快讯」（fetch_pci_coal.py）
   - 电解铝/氧化铝：SMM 上海有色网（复用 fetch_commodity_data.py）
   - 电解铜/碳酸锂：上期所/广期所主力合约日线（东方财富行情接口）
 
@@ -35,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fetch_commodity_data as commodity  # noqa: E402
 import fetch_etf_data as etf  # noqa: E402  # 复用深交所接口
+import fetch_pci_coal as pci_coal  # noqa: E402
 import netutil  # noqa: E402
 
 OUTPUT = ROOT / "data" / "market-data.json"
@@ -401,6 +403,11 @@ def build_coal() -> list:
     return rows
 
 
+def build_pci_coal(previous: list) -> list:
+    """喷吹煤竞拍成交价：增量抓取太原煤炭交易中心快讯，与上次数据合并去重。"""
+    return pci_coal.merge_history(previous)
+
+
 def build_aluminum() -> list:
     smm = commodity.fetch_smm_history()
     rows = []
@@ -638,6 +645,7 @@ def main() -> int:
 
     safe("margin_data", fetch_margin)
     safe("coal_data", build_coal)
+    safe("pci_coal", lambda: build_pci_coal(previous.get("pci_coal", [])))
     safe("aluminum", build_aluminum)
     safe("copper", build_copper)
     safe("lithium", build_lithium)
@@ -653,6 +661,7 @@ def main() -> int:
             "上海证券交易所 / 深圳证券交易所（ETF 规模）",
             "东方财富数据中心（融资融券汇总）、新浪财经（期货日线）",
             "CCTD 中国煤炭市场网",
+            "中国太原煤炭交易中心（喷吹煤竞拍成交）",
             "SMM 上海有色网",
         ],
         "series": series,

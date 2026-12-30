@@ -1067,3 +1067,12 @@ td a:hover {
 .cs-btable th,.cs-btable td{font-size:12px;padding:6px}
 #csTable{min-width:900px}
 #csTable .cs-sticky{position:sticky;left:0;background:var(--card-solid);text-align:left;z-index:2}
+
+/* === 喷吹煤竞拍成交价 === */
+#sec-pci .summary-unit{white-space:nowrap}
+.pci-table th,.pci-table td{padding:7px 8px;font-size:12px;white-space:nowrap}
+.pci-table td:first-child{min-width:0}
+.pci-table td.pci-spec{white-space:normal;min-width:200px;color:#6b7280}
+.pci-up{color:#cf2d1c;font-weight:600}
+.pci-down{color:#2db579;font-weight:600}
+.pci-flat{color:#6b7280}

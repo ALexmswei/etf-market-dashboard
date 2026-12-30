@@ -20,6 +20,7 @@ const MIRROR_SECTIONS = {
   nonf: "sec-nonf",
   margin: "sec-margin",
   coal: "sec-coal",
+  pciCoal: "sec-pci",
   alumina: "sec-alu",
   copperPrice: "sec-cu",
   lithium: "sec-li",
@@ -49,6 +50,7 @@ const MENU = [
     group: "大宗商品",
     items: [
       { id: "coal", label: "煤炭价格", color: "#8f98a8" },
+      { id: "pciCoal", label: "喷吹煤竞拍价", color: "#b9855c" },
       { id: "alumina", label: "电解铝 · 氧化铝", color: "#df7b2d" },
       { id: "copperPrice", label: "电解铜价格", color: "#d8a028" },
       { id: "lithium", label: "碳酸锂 期货", color: "#27ac78" },

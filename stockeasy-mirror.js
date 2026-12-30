@@ -299,29 +299,8 @@
     };
   }
 
-  /* ---------- 主入口 ---------- */
-  function finish(root, s) {
-    root.appendChild(el("div", "chart-foot se-mirror-foot",
-      `<p>数据全部来自公开来源：上海证券交易所（ETF 规模）、东方财富数据中心（融资融券汇总）、CCTD 中国煤炭市场网（动力煤）、SMM 上海有色网（铝 · 氧化铝）、上期所 / 广期所（铜 · 碳酸锂主力合约，新浪财经行情）、巨潮资讯（长江电力季度公告）、国家外汇管理局（官方储备资产）、长江水文网（三峡实时水情）。由 GitHub Actions 每个交易日自动抓取更新。</p>`));
-  }
-  function render(root, data) {
-    disposeCharts();
-    root.replaceChildren();
-    const s = data.series;
-
-    const has = (key) => Array.isArray(s[key]) && s[key].length > 0;
-    const noFlow = [];
-    if (has("hs300_etf_shares")) renderEtfSection(root, "沪深300 ETF", s.hs300_etf_shares, noFlow, "", "沪深300", "sec-csi300");
-    if (has("csi500_etf_shares")) renderEtfSection(root, "中证500 ETF", s.csi500_etf_shares, noFlow, "", "中证500", "sec-csi500");
-    if (has("dividend_etf_shares")) renderEtfSection(root, "红利 ETF", s.dividend_etf_shares, noFlow, "", "红利", "sec-dividend");
-    if (has("cyb_etf_shares")) renderEtfSection(root, "创业板 ETF", s.cyb_etf_shares, noFlow, "", "创业板", "sec-cyb");
-    if (has("star_etf_shares")) renderEtfSection(root, "科创50 ETF", s.star_etf_shares, noFlow, "", "科创50", "sec-star");
-    if (has("nonf_etf_shares")) renderEtfSection(root, "有色金属 ETF", s.nonf_etf_shares, noFlow, "", "有色", "sec-nonf");
-    if (has("margin_data")) renderMarginSection(root, s.margin_data, "sec-margin");
-
-    // 煤炭价格
-    if (!has("coal_data")) return finish(root, s);
-    const coal = s.coal_data;
+  /* ---------- CCTD 环渤海动力煤现货参考价 ---------- */
+  function renderCoalSection(root, coal) {
     const coalDates = coal.map((r) => r["日期"]);
     const coalGrades = ["Q5500K(元/吨)", "Q5000K(元/吨)", "Q4500K(元/吨)"];
     const coalCards = coalGrades.map((key, gi) => {
@@ -351,6 +330,150 @@
         color: PALETTE[gi % PALETTE.length],
       })) },
     ], "sec-coal");
+  }
+
+  /* ---------- 喷吹煤竞拍成交价（中国太原煤炭交易中心） ---------- */
+  const PCI_FINE_REGIONS = ["晋中左权", "晋中寿阳", "长治长子", "晋中和顺", "晋城高平"];
+  const PCI_RAW_REGIONS = ["长治屯留", "长治长子", "晋中寿阳", "晋城高平"];
+  const PCI_COLORS = ["#cf2d1c", "#2f80c7", "#d89024", "#2db579", "#8b6fc7"];
+
+  // 同一天、同一地区、同一品种可能有多笔不同煤质的竞拍，图表按当日算术平均处理
+  function aggregatePciAuctions(rows, kind) {
+    const grouped = new Map();
+    rows.forEach((row) => {
+      if (row.kind !== kind) return;
+      const key = row.date + "|" + row.region;
+      const item = grouped.get(key) || { date: row.date, region: row.region, sum: 0, n: 0 };
+      item.sum += Number(row.price) || 0;
+      item.n += 1;
+      grouped.set(key, item);
+    });
+    return [...grouped.values()]
+      .map((item) => ({ date: item.date, region: item.region, price: Math.round((item.sum / item.n) * 10) / 10 }))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  }
+
+  function pciChartData(agg, regions) {
+    const dates = [...new Set(agg.filter((r) => regions.includes(r.region)).map((r) => r.date))].sort();
+    const lookup = new Map(agg.map((r) => [r.date + "|" + r.region, r.price]));
+    return {
+      dates,
+      series: regions.map((region, i) => ({
+        name: region,
+        color: PCI_COLORS[i % PCI_COLORS.length],
+        data: dates.map((d) => {
+          const v = lookup.get(d + "|" + region);
+          return v == null ? null : v;
+        }),
+      })),
+    };
+  }
+
+  function renderPciCoalSection(root, rows, blockId) {
+    const fine = aggregatePciAuctions(rows, "喷吹精煤");
+    const raw = aggregatePciAuctions(rows, "喷吹原煤");
+    const allDates = rows.map((r) => r.date).sort();
+    const section = block(
+      root,
+      "喷吹煤竞拍成交价 · 中国太原煤炭交易中心",
+      `${rows.length} 条竞拍记录 · ${allDates[0]} ~ ${allDates[allDates.length - 1]} · 山西主产区煤矿竞价销售成交均价（元/吨，出厂含税）`,
+      blockId,
+    );
+
+    const cards = PCI_FINE_REGIONS.map((region) => {
+      const list = fine.filter((r) => r.region === region);
+      if (!list.length) return null;
+      const latest = list[list.length - 1];
+      const prev = list[list.length - 2];
+      const delta = prev ? latest.price - prev.price : null;
+      return {
+        label: region,
+        value: fmt(latest.price, Number.isInteger(latest.price) ? 0 : 1),
+        unit: "元/吨",
+        change: delta == null ? "" : `${fmtSigned(delta, 1)} (${fmtSigned(prev ? (delta / prev.price) * 100 : null, 2)}%)`,
+        dir: dirOf(delta || 0),
+        sub: `喷吹精煤 · ${latest.date} 竞拍均价`,
+      };
+    }).filter(Boolean);
+    cardsRow(section, cards);
+
+    const chartOptions = { legend: { top: 0, textStyle: { fontSize: 12 }, type: "scroll" } };
+    const fineChart = pciChartData(fine, PCI_FINE_REGIONS);
+    if (fineChart.dates.length) {
+      lineChart(
+        chartBox(
+          section,
+          "主产区喷吹精煤竞拍成交均价走势（元/吨）",
+          "同一地区同日多笔竞拍取算术平均；各标的发热量、硫分、灰分等煤质不同，价格仅作趋势参考",
+        ),
+        fineChart.dates,
+        fineChart.series,
+        chartOptions,
+      );
+    }
+    const rawChart = pciChartData(raw, PCI_RAW_REGIONS);
+    if (rawChart.dates.length) {
+      lineChart(
+        chartBox(
+          section,
+          "主产区喷吹原煤竞拍成交均价走势（元/吨）",
+          "喷吹原煤为洗选前的原煤，热值、灰分与精煤差异较大，单独成图",
+        ),
+        rawChart.dates,
+        rawChart.series,
+        chartOptions,
+      );
+    }
+
+    // 最近竞拍成交明细（交易所快讯原文口径，涨跌为较上期成交）
+    const recent = [...rows]
+      .sort((a, b) => (a.date === b.date ? (a.published < b.published ? 1 : -1) : a.date < b.date ? 1 : -1))
+      .slice(0, 15);
+    const detail = el("div", "se-inner");
+    detail.innerHTML = `
+      <div class="chart-head"><div><h3>最近竞拍成交明细</h3><p class="se-note">涨跌为交易所快讯原文口径（较上期成交）</p></div></div>
+      <div class="table-wrap">
+        <table class="pci-table">
+          <thead><tr><th>成交日期</th><th>地区</th><th>品种</th><th>规格</th><th>成交均价（元/吨）</th><th>较上期</th></tr></thead>
+          <tbody>
+            ${recent
+              .map((r) => {
+                const deltaClass = r.change > 0 ? "pci-up" : r.change < 0 ? "pci-down" : "pci-flat";
+                const deltaText = r.change == null ? "—" : fmtSigned(r.change, 0);
+                return `<tr><td>${r.date}</td><td>${r.region}</td><td>${r.kind}</td><td class="pci-spec">${r.spec || "—"}</td><td>${fmt(r.price, 0)}</td><td><span class="${deltaClass}">${deltaText}</span></td></tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>
+      </div>`;
+    section.appendChild(detail);
+  }
+
+  /* ---------- 主入口 ---------- */
+  function finish(root, s) {
+    root.appendChild(el("div", "chart-foot se-mirror-foot",
+      `<p>数据全部来自公开来源：上海证券交易所（ETF 规模）、东方财富数据中心（融资融券汇总）、CCTD 中国煤炭市场网（动力煤）、中国太原煤炭交易中心（喷吹煤竞拍）、SMM 上海有色网（铝 · 氧化铝）、上期所 / 广期所（铜 · 碳酸锂主力合约，新浪财经行情）、巨潮资讯（长江电力季度公告）、国家外汇管理局（官方储备资产）、长江水文网（三峡实时水情）。由 GitHub Actions 每个交易日自动抓取更新。</p>`));
+  }
+  function render(root, data) {
+    disposeCharts();
+    root.replaceChildren();
+    const s = data.series;
+
+    const has = (key) => Array.isArray(s[key]) && s[key].length > 0;
+    const noFlow = [];
+    if (has("hs300_etf_shares")) renderEtfSection(root, "沪深300 ETF", s.hs300_etf_shares, noFlow, "", "沪深300", "sec-csi300");
+    if (has("csi500_etf_shares")) renderEtfSection(root, "中证500 ETF", s.csi500_etf_shares, noFlow, "", "中证500", "sec-csi500");
+    if (has("dividend_etf_shares")) renderEtfSection(root, "红利 ETF", s.dividend_etf_shares, noFlow, "", "红利", "sec-dividend");
+    if (has("cyb_etf_shares")) renderEtfSection(root, "创业板 ETF", s.cyb_etf_shares, noFlow, "", "创业板", "sec-cyb");
+    if (has("star_etf_shares")) renderEtfSection(root, "科创50 ETF", s.star_etf_shares, noFlow, "", "科创50", "sec-star");
+    if (has("nonf_etf_shares")) renderEtfSection(root, "有色金属 ETF", s.nonf_etf_shares, noFlow, "", "有色", "sec-nonf");
+    if (has("margin_data")) renderMarginSection(root, s.margin_data, "sec-margin");
+
+    // 煤炭价格
+    if (has("coal_data")) renderCoalSection(root, s.coal_data);
+
+    // 喷吹煤竞拍成交价
+    if (has("pci_coal")) renderPciCoalSection(root, s.pci_coal, "sec-pci");
 
     // 电解铝 & 氧化铝
     if (!has("aluminum")) return finish(root, s);
@@ -458,7 +581,7 @@
 
 
     root.appendChild(el("div", "chart-foot se-mirror-foot",
-      `<p>数据全部来自公开来源：上海证券交易所（ETF 规模）、东方财富数据中心（融资融券汇总）、CCTD 中国煤炭市场网（动力煤）、SMM 上海有色网（铝 · 氧化铝）、上期所 / 广期所（铜 · 碳酸锂主力合约，新浪财经行情）、巨潮资讯（长江电力季度公告）、国家外汇管理局（官方储备资产）、长江水文网（三峡实时水情）。由 GitHub Actions 每个交易日自动抓取更新。</p>`));
+      `<p>数据全部来自公开来源：上海证券交易所（ETF 规模）、东方财富数据中心（融资融券汇总）、CCTD 中国煤炭市场网（动力煤）、中国太原煤炭交易中心（喷吹煤竞拍）、SMM 上海有色网（铝 · 氧化铝）、上期所 / 广期所（铜 · 碳酸锂主力合约，新浪财经行情）、巨潮资讯（长江电力季度公告）、国家外汇管理局（官方储备资产）、长江水文网（三峡实时水情）。由 GitHub Actions 每个交易日自动抓取更新。</p>`));
 
     bindResize();
     setTimeout(() => STATE.charts.forEach((c) => c.resize()), 60);
